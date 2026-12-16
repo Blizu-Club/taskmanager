@@ -9,6 +9,7 @@ name: krmoff23-tasktracker
 services:
   db:
     image: postgres:16-alpine
+    container_name: krmoff23-tasktracker-db        # по этому имени к базе обращается backend (DB_HOST)
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-tasktracker}
@@ -29,7 +30,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
-      DB_HOST: db
+      # Не просто db: в общей сети proxy есть чужие базы с именем db, и backend мог бы попасть в них.
+      DB_HOST: krmoff23-tasktracker-db
       DB_PORT: 5432
       DB_USER: ${DB_USER:-tasktracker}
       DB_PASSWORD: ${DB_PASSWORD:-tasktracker}
