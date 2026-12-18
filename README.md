@@ -1,4 +1,31 @@
-# Таск-трекер команды
+# Team Task Tracker
+
+**Live:** https://tasktracker.blizu.club
+
+A task board for a small team working on several projects at once. Each task has a key
+(`PM-41`, `TT-7`), project, stage, priority, story points, price, assignee, dependencies,
+comments and a change history. Free tasks are shown first, so a developer can pick one and
+take it with one click.
+
+**Stack:** Node.js + Express REST API, PostgreSQL, plain HTML/CSS/JavaScript frontend,
+Telegram notifications, Docker Compose, deployed to a Linux VPS behind an Nginx reverse proxy
+with HTTPS.
+
+**What I built:**
+- REST API with filters, partial updates (`PATCH`), input validation and a safe "take task"
+  endpoint that returns `409` if someone else took it first;
+- database migrations that add new columns to a live database without losing data;
+- login, roles (admin can delete), comments and an audit log of every change;
+- Telegram notifications to the team chat when a task is created, changed or commented on;
+- Docker Compose setup for the server and a separate one for local development.
+
+Run locally with Docker Desktop: `docker network create proxy`, copy `.env.example` to `.env`,
+set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localhost:8080
+(full instructions below, in Russian).
+
+---
+
+## Таск-трекер команды (по-русски)
 
 Веб-приложение для задач нескольких проектов: **ПМ** (площадка [blizu](https://blizu.drillcloud.ru/)),
 **SB** (SongBooks) и **TT** (сам TaskTracker).
