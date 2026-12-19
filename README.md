@@ -17,7 +17,9 @@ with HTTPS.
 - database migrations that add new columns to a live database without losing data;
 - login, roles (admin can delete), comments and an audit log of every change;
 - Telegram notifications to the team chat when a task is created, changed or commented on;
-- Docker Compose setup for the server and a separate one for local development.
+- Docker Compose setup for the server and a separate one for local development;
+- an MCP server ([mcp/](mcp/README.md)) so Claude can read the board, create and take tasks
+  and comment on them from a chat, through the same API and history as the website.
 
 Run locally with Docker Desktop: `docker network create proxy`, copy `.env.example` to `.env`,
 set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localhost:8080

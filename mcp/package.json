@@ -1,0 +1,22 @@
+{
+  "name": "tasktracker-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MCP server for the team task tracker: Claude reads, creates and updates tasks through the tracker's REST API",
+  "type": "module",
+  "bin": {
+    "tasktracker-mcp": "src/index.js"
+  },
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  }
+}
