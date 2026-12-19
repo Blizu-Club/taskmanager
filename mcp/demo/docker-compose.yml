@@ -1,0 +1,47 @@
+# Demo copy of the tracker for showing the MCP server: its own database, its own port,
+# nothing shared with the real tracker. Started by `node demo/setup.mjs` (see README).
+name: tasktracker-mcp-demo
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    volumes:
+      - demo-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ../../backend
+    environment:
+      PORT: 3000
+      DB_HOST: db
+      DB_USER: demo
+      DB_PASSWORD: demo
+      DB_NAME: demo
+      ADMIN_LOGIN: mike
+      ADMIN_NAME: Mike
+      ADMIN_PASSWORD: ${DEMO_PASSWORD:?run node demo/setup.mjs}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ../../frontend
+
+  proxy:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8095}:80"
+    volumes:
+      - ./proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on: [frontend, backend]
+
+volumes:
+  demo-data:

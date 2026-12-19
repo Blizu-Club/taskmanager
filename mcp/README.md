@@ -90,6 +90,21 @@ Settings → Developer → Edit Config, then add to `claude_desktop_config.json`
 
 Restart Claude Desktop; the tools appear under the tools button in the chat box.
 
+## Demo tracker
+
+A separate copy of the tracker with a small product team's board (12 tasks, three users,
+overdue, blocked and free tasks), for trying the server without touching real data:
+
+```bash
+node demo/setup.mjs           # build, start on http://127.0.0.1:8095 and seed
+node demo/setup.mjs --reset   # back to the starting board
+node demo/setup.mjs --down    # stop and delete the demo data
+```
+
+It prints a ready Claude Desktop config block for the demo. Passwords are generated on the
+first run and kept in `demo/.env`, which is not committed. Deadlines are counted from the day
+you run it, so the board always has something overdue and something due soon.
+
 ## Tests
 
 ```bash
@@ -110,3 +125,4 @@ TRACKER_E2E=1 TRACKER_URL=http://127.0.0.1:8091 TRACKER_LOGIN=... TRACKER_PASSWO
 - `src/server.js` — the tools and their input schemas
 - `src/client.js` — REST client: login, session cookie, one retry when the session expires
 - `src/tasks.js` — key lookup, next key, text the model reads
+- `demo/` — demo tracker: Docker Compose, a proxy config and the seed script
