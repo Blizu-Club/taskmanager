@@ -26,9 +26,11 @@ function writeEnv(env) {
 const args = process.argv.slice(2);
 if (args.includes('--down') || args.includes('--reset')) {
   compose('down', '-v');
+  // Mike's password stays, so a Claude Desktop config made for the demo keeps working.
+  // Anna and Tom get new ones: their accounts are created again on the empty database.
   if (existsSync(envFile)) {
-    const { DEMO_PORT } = readEnv();
-    writeEnv({ DEMO_PASSWORD: randomBytes(12).toString('base64url'), DEMO_PORT: DEMO_PORT || '8095' });
+    const { DEMO_PASSWORD, DEMO_PORT } = readEnv();
+    writeEnv({ DEMO_PASSWORD: DEMO_PASSWORD || randomBytes(12).toString('base64url'), DEMO_PORT: DEMO_PORT || '8095' });
   }
   if (args.includes('--down')) {
     console.log('Demo stopped, its data deleted.');

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Task tracker MCP: walkthrough</title>
+<!-- A 1920x1080 stage for the portfolio video. It only draws: record.mjs calls the real MCP server
+     and passes in the real tool results; the right side is the real demo tracker in an iframe. -->
+<style>
+  :root {
+    --bg: #f3f1ec;
+    --ink: #191a17;
+    --muted: #6d7068;
+    --faint: #a3a59e;
+    --line: rgba(25, 26, 23, 0.08);
+    --card: #ffffff;
+    --accent: #1f5d4a;
+    --accent-soft: #e6efe9;
+    --err: #b42318;
+    --err-soft: #fdecea;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --font: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body { font-family: var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased;
+         display: grid; grid-template-columns: 660px 1100px; column-gap: 56px; padding: 52px 52px; }
+
+  .label { font-family: var(--mono); font-size: 15px; color: var(--accent); letter-spacing: 0.02em; }
+  .hint { font-size: 16px; color: var(--muted); margin-top: 4px; }
+
+  /* ---- Left: the chat ---- */
+  .chat { display: flex; flex-direction: column; min-height: 0; background: var(--card); border-radius: 22px;
+          box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px -12px rgba(0,0,0,.12); overflow: hidden; }
+  .chat-head { display: flex; align-items: center; gap: 12px; padding: 20px 26px; border-bottom: 1px solid var(--line); }
+  .mark { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; flex: none; }
+  .mark svg { width: 20px; height: 20px; }
+  .chat-head b { display: block; font-size: 17px; font-weight: 600; }
+  .chat-head small { display: block; font-size: 14px; color: var(--muted); }
+  .log { flex: 1; overflow: hidden; padding: 22px 26px 8px; display: flex; flex-direction: column; gap: 14px; }
+  /* New messages sit at the bottom; margin-top: auto keeps overflow measurable, unlike justify-content: flex-end. */
+  .log > :first-child { margin-top: auto; }
+  .msg { animation: in 260ms var(--ease-out) both; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  .user { align-self: flex-end; max-width: 82%; background: var(--ink); color: #fff; padding: 12px 18px;
+          border-radius: 18px 18px 6px 18px; font-size: 19px; line-height: 1.4; }
+  .tool { align-self: flex-start; width: 100%; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px;
+          font-family: var(--mono); font-size: 14px; color: var(--muted); background: #fbfaf7; }
+  .tool .call { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+  .tool .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
+  .tool.wait .dot { animation: pulse 700ms ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity: .25; } }
+  .tool.ok .dot { background: var(--accent); }
+  .tool.bad .dot { background: var(--err); }
+  .tool .res { margin-top: 6px; white-space: pre-wrap; line-height: 1.45; max-height: 0; overflow: hidden;
+               transition: max-height 380ms var(--ease-out); }
+  .tool.ok .res, .tool.bad .res { max-height: 140px; }
+  .tool.bad .res { color: var(--err); }
+  .bot { align-self: flex-start; font-size: 19px; line-height: 1.5; max-width: 100%; }
+  .bot p { margin: 0 0 10px; }
+  .bot p:last-child { margin-bottom: 0; }
+  .bot b { font-weight: 650; }
+  .input { margin: 12px 20px 20px; border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px;
+           font-size: 19px; min-height: 56px; display: flex; align-items: center; gap: 2px; color: var(--ink); }
+  .input .ph { color: var(--faint); }
+  .input.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .caret { width: 2px; height: 22px; background: var(--accent); animation: blink 900ms steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ---- Right: the real tracker ---- */
+  .side { display: flex; flex-direction: column; min-height: 0; }
+  .side-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 14px; }
+  .now { font-size: 17px; color: var(--ink); background: var(--card); border-radius: 999px; padding: 8px 16px;
+         box-shadow: 0 1px 2px rgba(0,0,0,.05); transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); }
+  .now.hide { opacity: 0; transform: translateY(4px); }
+  .frame { flex: 1; border-radius: 22px; overflow: hidden; background: var(--card); position: relative;
+           box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px -12px rgba(0,0,0,.12); }
+  .frame iframe { position: absolute; top: 0; left: 0; width: 1375px; height: 1150px; border: 0;
+                  transform: scale(0.8); transform-origin: 0 0; }
+
+  /* Chrome's screencast sends a frame only when this page repaints, and misses repaints inside
+     the tracker iframe (a dialog fading in stays half-drawn). A 1px animation keeps frames coming. */
+  .tick { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; background: var(--bg);
+          animation: tick 1s linear infinite; }
+  @keyframes tick { to { opacity: .99; } }
+
+  /* ---- Full-screen cards: intro and outro ---- */
+  .full { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; z-index: 5;
+          transition: opacity 360ms var(--ease-out); }
+  .full.hide { opacity: 0; pointer-events: none; }
+  .full .inner { width: 1180px; }
+  .full .count { font-family: var(--mono); font-size: 18px; color: var(--accent); letter-spacing: 0.02em; }
+  .full h1 { font-size: 74px; line-height: 1.04; letter-spacing: -0.035em; font-weight: 650; margin: 18px 0 24px; text-wrap: balance; }
+  .full p { font-size: 27px; line-height: 1.45; color: var(--muted); margin: 0; max-width: 980px; text-wrap: pretty; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 40px; }
+  .flow span { background: var(--card); border-radius: 12px; padding: 12px 18px; font-size: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .flow b { color: var(--faint); font-weight: 400; font-size: 22px; }
+</style>
+</head>
+<body>
+  <section class="chat">
+    <div class="chat-head">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg></div>
+      <div><b>Chat with Claude</b><small>tools from the tasktracker MCP server</small></div>
+    </div>
+    <div class="log" id="log"></div>
+    <div class="input" id="input"><span class="ph">Ask about the board…</span></div>
+  </section>
+
+  <section class="side">
+    <div class="side-head">
+      <div><div class="label">The tracker, live</div><div class="hint">The same board in the browser, reloaded after each step</div></div>
+      <div class="now hide" id="now"></div>
+    </div>
+    <div class="frame"><iframe id="tracker" title="Task tracker"></iframe></div>
+  </section>
+
+  <div class="tick"></div>
+  <div class="full" id="full"><div class="inner" id="full-inner"></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// **bold** and paragraphs: all the formatting the replies use.
+const md = (text) => text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>")}</p>`).join("");
+
+let reloads = 0;
+window.studio = {
+  full(html) { $("full-inner").innerHTML = html; $("full").classList.remove("hide"); },
+  hideFull() { $("full").classList.add("hide"); },
+
+  // Loads the tracker page; "#TT-5" opens that task.
+  tracker(base, hash = "") {
+    return new Promise((resolve) => {
+      const f = $("tracker");
+      f.onload = () => resolve();
+      f.src = `${base}/?v=${++reloads}${hash}`;
+    });
+  },
+  async now(text) {
+    const n = $("now");
+    n.classList.add("hide");
+    await sleep(200);
+    if (text) { n.textContent = text; n.classList.remove("hide"); }
+  },
+
+  async ask(text, cps = 30) {
+    const box = $("input");
+    box.classList.add("focus");
+    box.innerHTML = '<span id="typed"></span><span class="caret"></span>';
+    for (let i = 1; i <= text.length; i++) { $("typed").textContent = text.slice(0, i); await sleep(1000 / cps); }
+    await sleep(350);
+    box.classList.remove("focus");
+    box.innerHTML = '<span class="ph">Ask about the board…</span>';
+    this.add(`<div class="msg user">${esc(text)}</div>`);
+  },
+
+  // A tool call appears at once; its result is filled in by done() when the real call returns.
+  tool(id, name, args) {
+    const a = args && Object.keys(args).length ? JSON.stringify(args).replace(/^\{|\}$/g, "").replace(/"(\w+)":/g, "$1: ") : "";
+    this.add(`<div class="msg tool wait" id="${id}"><div class="call"><span class="dot"></span>${esc(name)}(${esc(a)})</div><div class="res"></div></div>`);
+  },
+  done(id, preview, isError) {
+    const el = $(id);
+    el.querySelector(".res").textContent = preview;
+    el.classList.remove("wait");
+    el.classList.add(isError ? "bad" : "ok");
+  },
+
+  async say(text, wps = 14) {
+    const el = this.add('<div class="msg bot"></div>');
+    const words = text.split(/(\s+)/);
+    for (let i = 1; i <= words.length; i += 2) { el.innerHTML = md(words.slice(0, i).join("")); await sleep(1000 / wps); }
+    el.innerHTML = md(text);
+    this.fit();
+  },
+
+  clear() { $("log").innerHTML = ""; },
+  add(html) {
+    const log = $("log");
+    log.insertAdjacentHTML("beforeend", html);
+    this.fit();
+    return log.lastElementChild;
+  },
+  // Keep the newest messages in view: drop the oldest ones that no longer fit.
+  fit() {
+    const log = $("log");
+    while (log.scrollHeight > log.clientHeight && log.children.length > 1) log.firstElementChild.remove();
+  },
+};
+</script>
+</body>
+</html>
