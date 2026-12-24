@@ -16,6 +16,7 @@ function ThemeButton() {
   const toggle = () => {
     const next = dark ? 'light' : 'dark';
     root.dataset.theme = next;
+    document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#161513' : '#f7f5f0';
     setTheme(next);
     try {
       localStorage.setItem('tt-theme', next);

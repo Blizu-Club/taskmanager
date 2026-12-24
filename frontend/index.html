@@ -11,6 +11,8 @@
       const saved = localStorage.getItem('tt-theme');
       const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      // Полоса с часами на телефоне красится в цвет страницы
+      if (dark) document.querySelector('meta[name="theme-color"]').content = '#161513';
     } catch { /* без localStorage — светлая тема */ }
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
