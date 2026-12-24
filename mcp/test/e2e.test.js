@@ -66,6 +66,10 @@ test('a task goes from creation to review', { skip: !enabled }, async () => {
   assert.match(upd.text, /status: "in_progress" → "review"/);
   assert.match(upd.text, /OVERDUE since 2026-01-15/);
 
+  const back = await call('update_task', { task: key, status: 'rework', comment: 'Header row is missing' });
+  assert.match(back.text, /status: "review" → "rework"/);
+  await call('update_task', { task: key, status: 'review' });
+
   const same = await call('update_task', { task: key, status: 'review' });
   assert.match(same.text, /Nothing changed/);
 
@@ -75,6 +79,8 @@ test('a task goes from creation to review', { skip: !enabled }, async () => {
   assert.match(details.text, /Waiting for this task:\n- TT-\d+ Import from CSV \(new\)/);
   assert.match(details.text, /Миша: status: "in_progress" → "review"/);
   assert.match(details.text, /Миша: commented: Ready, please check the header row\./);
+
+  assert.match(details.text, /"review" → "rework" \(Header row is missing\)/);
 
   const mine = await call('list_tasks', { assignee: 'me' });
   assert.match(mine.text, new RegExp(`^1 task\\(s\\):\\n- ${key} `));

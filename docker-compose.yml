@@ -45,6 +45,10 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_THREAD_ID: ${TELEGRAM_THREAD_ID:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Состояние PR с GitHub (необязательно, см. README)
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - uploads:/data/uploads             # вложения задач
     networks: [default, proxy]
     depends_on:
       db:
@@ -64,3 +68,4 @@ networks:
 
 volumes:
   pgdata:
+  uploads:

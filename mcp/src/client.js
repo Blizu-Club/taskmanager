@@ -92,6 +92,10 @@ export class TrackerClient {
     return this.request('GET', `/api/tasks/${id}/events`);
   }
 
+  getPulls(id) {
+    return this.request('GET', `/api/tasks/${id}/pulls`);
+  }
+
   createTask(fields) {
     return this.request('POST', '/api/tasks', { body: fields, auth: true });
   }

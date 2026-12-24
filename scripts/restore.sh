@@ -1,5 +1,5 @@
 #!/bin/sh
-# Восстановление базы из резервной копии. ВНИМАНИЕ: текущие данные заменяются данными из копии.
+# Восстановление базы и вложений из резервной копии. ВНИМАНИЕ: текущие данные заменяются данными из копии.
 # Запуск из папки проекта на сервере:   sh scripts/restore.sh backups/tasktracker-2026-12-09_03-00.sql.gz
 set -eu
 
@@ -18,4 +18,7 @@ read -r answer
 docker compose stop backend
 gunzip -c "$file" | docker compose exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 docker compose start backend
+if [ -d backups/uploads ]; then
+  tar -C backups/uploads -c . | docker compose exec -T backend tar -C /data/uploads -x
+fi
 echo "Восстановлено из $file"
