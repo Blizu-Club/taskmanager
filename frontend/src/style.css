@@ -436,6 +436,8 @@ h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; font-
 .totals dd { margin: 0; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .totals dd.hint, .totals .totals__flow { font-size: 14px; font-weight: 600; }
 .notice { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--st-progress-bg); color: var(--st-progress); font-weight: 600; font-size: 14px; }
+.notice--action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.notice--action .btn { flex: none; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }

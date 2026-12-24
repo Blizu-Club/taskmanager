@@ -26,7 +26,7 @@ const nameKey = (name) => (name || '').trim().toLowerCase();
 const count = (n) => plural(n, 'задача', 'задачи', 'задач');
 
 export default function ReportPage() {
-  const { me } = useAuth();
+  const { me, openLogin, setAccountOpen } = useAuth();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [report, setReport] = useState(null);
@@ -120,6 +120,10 @@ export default function ReportPage() {
             <div><dt>Оплачено</dt><dd>{formatMoney(report.totals.paid.sum)}</dd><dd className="hint">{count(report.totals.paid.count)}</dd></div>
             <div><dt>Движение задач</dt><dd className="totals__flow"><span>создано {report.counts.created}</span><span>на проверку {report.counts.submitted}</span><span>на исправление {report.counts.returned}</span></dd></div>
           </dl>
+          {!me && <p className="notice notice--action"><span>Чтобы указать кошелёк для оплаты, войдите</span><button type="button" className="btn btn--primary btn--small" onClick={openLogin}>Войти</button></p>}
+          {me && !me.wallet && (!me.is_admin || report.people.some((p) => nameKey(p.name) === nameKey(me.name))) && (
+            <p className="notice notice--action"><span>Вы не указали кошелёк, оплату некуда отправить</span><button type="button" className="btn btn--primary btn--small" onClick={() => setAccountOpen(true)}>Указать кошелёк</button></p>
+          )}
           {report.earlier.to_pay.count > 0 && <p className="notice">С прошлых периодов не оплачено: {count(report.earlier.to_pay.count)} на {formatMoney(report.earlier.to_pay.sum)}</p>}
           {report.earlier.paid_now.count > 0 && <p className="notice">В этот период оплачено за прошлые: {count(report.earlier.paid_now.count)} на {formatMoney(report.earlier.paid_now.sum)}</p>}
 

@@ -11,6 +11,7 @@ export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({ children }) {
   const [me, setMe] = useState(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false); // само окно «Мой аккаунт» рисует шапка
   const toast = useToast();
   const openLogin = useCallback(() => setLoginOpen(true), []);
 
@@ -18,6 +19,7 @@ export function AuthProvider({ children }) {
     api.me().then(({ user }) => setMe(user)).catch(() => {}); // сервер недоступен: об этом скажет список задач
     setUnauthorizedHandler(() => {
       setMe(null);
+      setAccountOpen(false);
       setLoginOpen(true);
     });
   }, []);
@@ -32,7 +34,7 @@ export function AuthProvider({ children }) {
     }
   }, [toast]);
 
-  const value = useMemo(() => ({ me, setMe, openLogin, logout }), [me, openLogin, logout]);
+  const value = useMemo(() => ({ me, setMe, openLogin, logout, accountOpen, setAccountOpen }), [me, openLogin, logout, accountOpen]);
   return (
     <AuthContext.Provider value={value}>
       {children}
