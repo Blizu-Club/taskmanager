@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseInline, parseMarkdown, toPlain } from '../src/markdown.js';
 import { fileMarkdown, readNode, splitText } from '../src/ui/editorText.js';
 import { reportText } from '../src/report/reportText.js';
+import { changedRecently, trustLink, walletInputError } from '../src/report/trust.js';
 import { dayString, parseDay, plural } from '../src/format.js';
 
 const url = '/api/files/4be525d3-1fde-4771-8c12-02a867ce94e7';
@@ -54,4 +55,20 @@ test('сводка текстом', () => {
   assert.match(out, /Не оплачено с прошлых периодов: 1 задача на 5 USDT/);
   assert.equal(plural(5, 'задача', 'задачи', 'задач'), '5 задач');
   assert.equal(dayString(parseDay('2026-02-28')), '2026-02-28');
+});
+
+test('ссылка Trust: USDT в сети Tron, адрес и сумма', () => {
+  const link = new URL(trustLink('TAddress', 35.5));
+  assert.equal(link.origin + link.pathname, 'https://link.trustwallet.com/send');
+  assert.deepEqual(Object.fromEntries(link.searchParams), { asset: 'c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', address: 'TAddress', amount: '35.5' });
+});
+
+test('секретная фраза и ключ не уходят на сервер', () => {
+  assert.match(walletInputError('one two three four five six seven eight nine ten eleven twelve'), /секретную/);
+  assert.match(walletInputError('a'.repeat(64)), /секретную/);
+  assert.match(walletInputError('0x52908400098527886E0F7030069857D2E4169EE7'), /Tron/);
+  assert.equal(walletInputError('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'), '');
+  assert.equal(walletInputError(''), '');
+  const now = Date.parse('2026-12-24');
+  assert.deepEqual([changedRecently('2026-12-20', now), changedRecently('2026-12-01', now)], [true, false]);
 });

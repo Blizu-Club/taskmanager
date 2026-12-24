@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider.jsx';
 import { dayString, formatMoney, formatNumericDay, parseDay, plural, STATUS_LABEL, taskUrl } from '../format.js';
 import StatusSelect from '../ui/StatusSelect.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import PayDialog from './PayDialog.jsx';
 import { reportText } from './reportText.js';
 
 const addDays = (date, n) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
@@ -20,6 +21,7 @@ const presets = () => {
   ].map(([label, from, to]) => ({ label, from: dayString(from), to: dayString(to) }));
 };
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const nameKey = (name) => (name || '').trim().toLowerCase();
 const count = (n) => plural(n, 'задача', 'задачи', 'задач');
 
 export default function ReportPage() {
@@ -28,6 +30,8 @@ export default function ReportPage() {
   const [params, setParams] = useSearchParams();
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
+  const [wallets, setWallets] = useState(null); // видят только администраторы
+  const [paying, setPaying] = useState('');
   const options = presets();
   const from = isDay(params.get('from')) ? params.get('from') : options[3].from;
   const to = isDay(params.get('to')) ? params.get('to') : options[3].to;
@@ -45,6 +49,24 @@ export default function ReportPage() {
     }
   }, [from, to]);
   useEffect(() => { load(); }, [load]);
+  const loadWallets = useCallback(async () => {
+    try {
+      const list = me?.is_admin ? await api.wallets() : null;
+      setWallets(list && new Map(list.map((w) => [nameKey(w.name), w])));
+      return true;
+    } catch (err) {
+      setWallets(null);
+      toast(err.message, true);
+      return false;
+    }
+  }, [me, toast]);
+  useEffect(() => { loadWallets(); }, [loadWallets]);
+  // Перед оплатой берём свежие данные: пока страница была открыта, могли сменить адрес или сумму.
+  const openPay = async (name) => {
+    const [, fresh] = await Promise.all([load(), loadWallets()]);
+    if (fresh) setPaying(nameKey(name));
+  };
+  const person = report?.people.find((p) => nameKey(p.name) === paying && p.to_pay > 0);
   useEffect(() => { document.title = 'Сводка · blizu'; }, []);
 
   const text = report && reportText(report, parseDay(from), parseDay(to));
@@ -96,10 +118,14 @@ export default function ReportPage() {
               <section className="panel">
                 <h2>Кому сколько</h2>
                 <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>Исполнитель</th><th className="num">Задач</th><th className="num">Всего</th><th className="num">К оплате</th><th className="num">Оплачено</th></tr></thead>
+                  <table className={wallets ? 'table--pay' : undefined}>
+                    <thead><tr><th>Исполнитель</th><th className="num">Задач</th><th className="num">Всего</th><th className="num">К оплате</th><th className="num">Оплачено</th>{wallets && <th aria-label="Оплата" />}</tr></thead>
                     <tbody>{report.people.map((p) => (
-                      <tr key={p.name}><td><b>{p.name}</b></td><td className="num">{p.count}</td><td className="num">{formatMoney(p.total)}</td><td className="num"><b>{formatMoney(p.to_pay)}</b></td><td className="num">{formatMoney(p.paid)}</td></tr>
+                      <tr key={p.name}><td><b>{p.name}</b></td><td className="num">{p.count}</td><td className="num">{formatMoney(p.total)}</td><td className="num"><b>{formatMoney(p.to_pay)}</b></td><td className="num">{formatMoney(p.paid)}</td>
+                        {wallets && <td className="num">{p.to_pay > 0 && nameKey(p.name) !== nameKey(me?.name) && (wallets.has(nameKey(p.name))
+                          ? <button type="button" className="btn btn--primary btn--small" onClick={() => openPay(p.name)}>Оплатить</button>
+                          : <span className="hint">Кошелёк не указан</span>)}</td>}
+                      </tr>
                     ))}</tbody>
                   </table>
                 </div>
@@ -123,6 +149,15 @@ export default function ReportPage() {
                 </div>
               </section>
             </>
+          )}
+          {person && wallets?.has(paying) && (
+            <PayDialog
+              person={person}
+              tasks={report.tasks.filter((t) => t.status === 'done' && nameKey(t.assignee) === paying)}
+              wallet={wallets.get(paying)}
+              onClose={() => setPaying('')}
+              onPaid={(message) => { setPaying(''); toast(message); load(); }}
+            />
           )}
           <details className="panel"><summary>Текст для чата</summary><p className="report__text">{text}</p></details>
         </>

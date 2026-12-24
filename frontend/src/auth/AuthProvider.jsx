@@ -32,7 +32,7 @@ export function AuthProvider({ children }) {
     }
   }, [toast]);
 
-  const value = useMemo(() => ({ me, openLogin, logout }), [me, openLogin, logout]);
+  const value = useMemo(() => ({ me, setMe, openLogin, logout }), [me, openLogin, logout]);
   return (
     <AuthContext.Provider value={value}>
       {children}

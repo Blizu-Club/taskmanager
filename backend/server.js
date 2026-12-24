@@ -14,6 +14,7 @@ const { withLinks } = require('./links');
 const { filesRouter, listFiles, attachFromText, cleanFiles } = require('./files');
 const { PullError, listPulls, addPull, removePull, refreshOpenPulls } = require('./pulls');
 const { buildReport } = require('./report');
+const { walletError } = require('./wallet');
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_COMMENT = 5000;
@@ -42,7 +43,7 @@ const asText = (value) => (value == null ? '' : String(value));
 const sameValue = (field, a, b) => (field === 'price' ? Number(a) === Number(b) : asText(a) === asText(b));
 const priceText = (value) => String(Number(value));
 
-const publicUser = (u) => ({ id: u.id, login: u.login, name: u.name, is_admin: u.is_admin });
+const publicUser = (u) => ({ id: u.id, login: u.login, name: u.name, is_admin: u.is_admin, wallet: u.wallet });
 
 const app = express();
 app.use(express.json({ limit: '100kb' }));
@@ -104,25 +105,44 @@ app.post('/api/logout', async (req, res, next) => {
 
 app.get('/api/me', (req, res) => res.json({ user: req.user ? publicUser(req.user) : null }));
 
-// Смена своего пароля. Нужен текущий пароль: так чужой человек за открытым ноутбуком его не сменит.
-app.post('/api/me/password', requireUser, async (req, res, next) => {
+// Важные действия со своим аккаунтом требуют текущий пароль: чужой человек за открытым ноутбуком
+// их не сделает. Отвечает сам и возвращает false, если пароль неверный.
+async function confirmPassword(req, res, password) {
   const ip = clientIp(req);
   if (auth.loginLocked(ip)) {
-    return res.status(429).json({ error: 'Слишком много попыток. Попробуйте через 15 минут' });
+    res.status(429).json({ error: 'Слишком много попыток. Попробуйте через 15 минут' });
+    return false;
   }
-  const current = typeof req.body?.current === 'string' ? req.body.current : '';
+  const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+  if (rows.length && typeof password === 'string' && (await auth.verifyPassword(password, rows[0].password_hash))) return true;
+  auth.loginFailed(ip);
+  res.status(400).json({ error: 'Текущий пароль неверный' });
+  return false;
+}
+
+app.post('/api/me/password', requireUser, async (req, res, next) => {
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   if (password.length < 10) return res.status(400).json({ error: 'Новый пароль — не короче 10 символов' });
   if (password.length > 200) return res.status(400).json({ error: 'Новый пароль слишком длинный' });
   try {
-    const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
-    if (!rows.length || !(await auth.verifyPassword(current, rows[0].password_hash))) {
-      auth.loginFailed(ip);
-      return res.status(400).json({ error: 'Текущий пароль неверный' });
-    }
+    if (!(await confirmPassword(req, res, req.body.current))) return;
     await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [await auth.hashPassword(password), req.user.id]);
     await auth.destroyOtherSessions(pool, req, req.user.id);
     res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Свой кошелёк меняет только владелец. Чужой не может поменять даже администратор.
+app.post('/api/me/wallet', requireUser, async (req, res, next) => {
+  const wallet = typeof req.body?.wallet === 'string' ? req.body.wallet.trim() : '';
+  const error = walletError(wallet);
+  if (error) return res.status(400).json({ error });
+  try {
+    if (!(await confirmPassword(req, res, req.body.current))) return;
+    await pool.query('UPDATE users SET wallet = $1, wallet_changed_at = now() WHERE id = $2 AND wallet <> $1', [wallet, req.user.id]);
+    res.json({ user: publicUser({ ...req.user, wallet }) });
   } catch (err) {
     next(err);
   }
@@ -465,6 +485,47 @@ app.get('/api/users', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT name FROM users ORDER BY name');
     res.json(rows.map((u) => u.name));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------- Оплата ----------
+// Исполнитель в задаче — это имя, поэтому и кошелёк ищем по имени. Если двух людей зовут
+// одинаково, кошелёк не показываем: лучше спросить, чем перевести деньги не тому.
+app.get('/api/wallets', requireUser, requireAdmin, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT min(name) AS name, min(wallet) AS wallet, min(wallet_changed_at) AS changed_at
+        FROM users GROUP BY lower(trim(name)) HAVING count(*) = 1 AND min(wallet) <> ''`);
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Отметить перевод: все задачи из него разом становятся «Оплачена». Сам перевод трекер не видит,
+// его делает человек в своём кошельке. Если за это время задачи изменились, не отмечаем ничего.
+app.post('/api/payments', requireUser, requireAdmin, async (req, res, next) => {
+  const codes = Array.isArray(req.body?.tasks) ? [...new Set(req.body.tasks.map(String))].sort() : [];
+  const amount = Number(req.body?.amount);
+  if (!codes.length || codes.length > 200 || !(amount > 0)) return res.status(400).json({ error: 'Нет задач к оплате' });
+  try {
+    const changed = await inTransaction(async (client) => {
+      const tasks = [];
+      for (const code of codes) tasks.push(await lockTask(client, code));
+      const names = new Set(tasks.map((t) => t?.assignee.trim().toLowerCase()));
+      const cents = tasks.reduce((sum, t) => sum + Math.round(Number(t?.price) * 100), 0);
+      if (tasks.some((t) => t?.status !== 'done') || names.size !== 1 || cents !== Math.round(amount * 100)) {
+        throw new UserError(409, 'Задачи изменились, пока окно было открыто. Обновите сводку и проверьте сумму');
+      }
+      const comment = `Перевод ${priceText(amount)} USDT, задач: ${tasks.length}`;
+      const result = [];
+      for (const old of tasks) result.push({ old, task: await applyChanges(client, old, { status: 'paid' }, req.user, comment) });
+      return result;
+    });
+    for (const { old, task } of changed) notify.changes(old, task, req.user, '');
+    res.json({ paid: changed.length });
   } catch (err) {
     next(err);
   }

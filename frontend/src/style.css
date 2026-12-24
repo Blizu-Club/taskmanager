@@ -526,3 +526,24 @@ td a { color: inherit; text-decoration: none; }
 [data-theme="dark"] .take-btn:hover { color: #0f1a15; }
 [data-theme="dark"] .modal::backdrop { background: rgba(0, 0, 0, .6); }
 
+/* Кошелёк и оплата */
+.form h3 { margin: 0; font-size: 16px; }
+.form--next { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+.pay { display: grid; gap: 12px; margin-top: 6px; }
+.pay p { margin: 0; }
+.pay__sum { font-size: 32px; font-weight: 800; letter-spacing: -.02em; }
+.pay__address { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; }
+.pay__address b { overflow-wrap: anywhere; }
+.pay__copy { display: flex; flex-wrap: wrap; gap: 8px; }
+.pay__scan { display: flex; align-items: center; gap: 14px; }
+.pay__qr { flex: none; width: 168px; height: 168px; border-radius: 10px; }
+.pay > .btn { justify-content: center; }
+.pay .pay__open { display: none; text-decoration: none; }
+/* На узком экране администратору остаются имя, сумма к оплате и кнопка: так она видна сразу. */
+@media (max-width: 650px) {
+  .table--pay :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5)) { display: none; }
+}
+@media (pointer: coarse) {
+  .pay__scan { display: none; }
+  .pay .pay__open { display: inline-flex; }
+}
