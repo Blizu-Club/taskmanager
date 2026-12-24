@@ -104,6 +104,10 @@ test('расширение Trust: верные сумма, сеть и полу�
       from: '0xfrom', to: '0x55d398326f99059fF775485246999027B3197955', value: '0x0', data: transferData(to, 15500000000000000000n),
     }]);
     assert.equal(chain, '0x38');
+    // Рядом стоит другой кошелёк: Trust находим в общем списке, по любой из его пометок.
+    delete window.trustwallet;
+    window.ethereum.providers = [{ isMetaMask: true, request: () => assert.fail('чужой кошелёк') }, { isTrust: true, request: trust.request }];
+    assert.match(await payWithExtension('bsc', to, 1), /^0x(ab){32}$/);
     trust.reject = true;
     await assert.rejects(payWithExtension('bsc', to, 1), /отменён/);
     trust.stuck = true; // сеть не переключилась — перевод не просим

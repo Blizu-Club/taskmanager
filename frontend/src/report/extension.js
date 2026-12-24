@@ -16,17 +16,20 @@ export function transferData(to, units) {
   return `0xa9059cbb${to.slice(2).toLowerCase().padStart(64, '0')}${units.toString(16).padStart(64, '0')}`;
 }
 
+// Так себя помечает Trust. Если кошельков в браузере несколько, они лежат списком в ethereum.providers.
+const isTrust = (p) => Boolean(p?.request && (p.isTrust || p.isTrustWallet));
+
 // Кошельки сами называют себя в ответ на событие (стандарт EIP-6963).
 async function findEvmProvider() {
   let found;
   const onAnnounce = ({ detail }) => {
-    if (detail?.info?.rdns?.startsWith('com.trustwallet') || detail?.provider?.isTrustWallet) found = detail.provider;
+    if (detail?.info?.rdns?.startsWith('com.trustwallet') || isTrust(detail?.provider)) found = detail.provider;
   };
   window.addEventListener('eip6963:announceProvider', onAnnounce);
   window.dispatchEvent(new Event('eip6963:requestProvider'));
   await new Promise((resolve) => setTimeout(resolve, 300));
   window.removeEventListener('eip6963:announceProvider', onAnnounce);
-  const provider = found || [window.trustwallet, window.ethereum].find((p) => p?.isTrustWallet && p.request);
+  const provider = found || [window.trustwallet, window.ethereum, ...(window.ethereum?.providers || [])].find(isTrust);
   if (!provider) throw new Error(NO_TRUST);
   return provider;
 }
