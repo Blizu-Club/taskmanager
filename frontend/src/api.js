@@ -62,7 +62,7 @@ export const api = {
   login: (login, password) => post('/login', { login, password }),
   logout: () => post('/logout'),
   changePassword: (current, password) => post('/me/password', { current, password }),
-  saveWallet: (current, wallet) => post('/me/wallet', { current, wallet }),
+  saveWallet: (current, network, wallet) => post('/me/wallet', { current, network, wallet }),
 
   wallets: () => request('/wallets'),
   pay: (tasks, amount) => post('/payments', { tasks, amount }),

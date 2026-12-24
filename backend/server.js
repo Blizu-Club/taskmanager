@@ -43,7 +43,7 @@ const asText = (value) => (value == null ? '' : String(value));
 const sameValue = (field, a, b) => (field === 'price' ? Number(a) === Number(b) : asText(a) === asText(b));
 const priceText = (value) => String(Number(value));
 
-const publicUser = (u) => ({ id: u.id, login: u.login, name: u.name, is_admin: u.is_admin, wallet: u.wallet });
+const publicUser = (u) => ({ id: u.id, login: u.login, name: u.name, is_admin: u.is_admin, wallet: u.wallet, wallet_network: u.wallet_network });
 
 const app = express();
 app.use(express.json({ limit: '100kb' }));
@@ -137,12 +137,17 @@ app.post('/api/me/password', requireUser, async (req, res, next) => {
 // Свой кошелёк меняет только владелец. Чужой не может поменять даже администратор.
 app.post('/api/me/wallet', requireUser, async (req, res, next) => {
   const wallet = typeof req.body?.wallet === 'string' ? req.body.wallet.trim() : '';
-  const error = walletError(wallet);
+  const network = wallet ? String(req.body.network ?? '') : '';
+  const error = walletError(network, wallet);
   if (error) return res.status(400).json({ error });
   try {
     if (!(await confirmPassword(req, res, req.body.current))) return;
-    await pool.query('UPDATE users SET wallet = $1, wallet_changed_at = now() WHERE id = $2 AND wallet <> $1', [wallet, req.user.id]);
-    res.json({ user: publicUser({ ...req.user, wallet }) });
+    await pool.query(
+      `UPDATE users SET wallet = $1, wallet_network = $2, wallet_changed_at = now()
+        WHERE id = $3 AND (wallet, wallet_network) <> ($1, $2)`,
+      [wallet, network, req.user.id],
+    );
+    res.json({ user: publicUser({ ...req.user, wallet, wallet_network: network }) });
   } catch (err) {
     next(err);
   }
@@ -496,7 +501,7 @@ app.get('/api/users', async (req, res, next) => {
 app.get('/api/wallets', requireUser, requireAdmin, async (req, res, next) => {
   try {
     const { rows } = await pool.query(`
-      SELECT min(name) AS name, min(wallet) AS wallet, min(wallet_changed_at) AS changed_at
+      SELECT min(name) AS name, min(wallet) AS wallet, min(wallet_network) AS network, min(wallet_changed_at) AS changed_at
         FROM users GROUP BY lower(trim(name)) HAVING count(*) = 1 AND min(wallet) <> ''`);
     res.json(rows);
   } catch (err) {

@@ -78,10 +78,11 @@ async function initDb(retries = 20) {
 
       await inTransaction(migrateTo84);
 
-      // Кошелёк для оплаты (USDT, сеть Tron). Дата нужна, чтобы предупредить о недавней смене адреса.
+      // Кошелёк для оплаты в USDT: сеть и адрес. Дата нужна, чтобы предупредить о недавней смене адреса.
       await pool.query(`
         ALTER TABLE users
           ADD COLUMN IF NOT EXISTS wallet TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS wallet_network TEXT NOT NULL DEFAULT '',
           ADD COLUMN IF NOT EXISTS wallet_changed_at TIMESTAMPTZ
       `);
       await createFirstAdmin();

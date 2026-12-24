@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import Modal from '../ui/Modal.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { useSubmit } from '../ui/useSubmit.js';
-import { walletInputError } from '../report/trust.js';
+import { NETWORKS, walletInputError } from '../report/trust.js';
 import { useAuth } from './AuthProvider.jsx';
 
 function WalletForm() {
@@ -11,11 +11,12 @@ function WalletForm() {
   const { submit, busy, error } = useSubmit(async (e) => {
     const form = e.target;
     const wallet = form.elements.wallet.value.trim();
-    const problem = walletInputError(wallet);
+    const network = form.elements.network.value;
+    const problem = walletInputError(network, wallet);
     if (problem) throw new Error(problem);
-    if (wallet === me.wallet) throw new Error('Этот адрес уже сохранён');
+    if (wallet === me.wallet && (!wallet || network === me.wallet_network)) throw new Error(wallet ? 'Этот кошелёк уже сохранён' : 'Вставьте адрес кошелька');
     if (!form.elements.current.value) throw new Error('Введите текущий пароль');
-    const { user } = await api.saveWallet(form.elements.current.value, wallet);
+    const { user } = await api.saveWallet(form.elements.current.value, network, wallet);
     form.elements.current.value = '';
     setMe(user);
     toast(wallet ? 'Кошелёк сохранён' : 'Кошелёк убран');
@@ -23,8 +24,14 @@ function WalletForm() {
   return (
     <form className="form" onSubmit={submit}>
       <h3>Кошелёк для оплаты</h3>
-      <label className="field"><span>Адрес USDT, сеть Tron (TRC20)</span><input name="wallet" defaultValue={me.wallet} placeholder="T…" autoComplete="off" autoCapitalize="off" spellCheck="false" /></label>
-      <p className="hint">В Trust Wallet: USDT с пометкой TRC20 → «Получить» → скопировать адрес. Секретную фразу никогда никуда не вводите</p>
+      <label className="field"><span>Сеть, в которой вы получаете USDT</span>
+        <select name="network" defaultValue={me.wallet_network}>
+          <option value="">Выберите сеть</option>
+          {NETWORKS.map((n) => <option key={n.value} value={n.value}>{n.label}</option>)}
+        </select>
+      </label>
+      <label className="field"><span>Адрес кошелька</span><input name="wallet" defaultValue={me.wallet} autoComplete="off" autoCapitalize="off" spellCheck="false" /></label>
+      <p className="hint">В Trust Wallet откройте USDT в нужной сети, нажмите «Получить» и скопируйте адрес. Сеть здесь и в кошельке должна совпадать, иначе деньги могут пропасть. Секретную фразу никуда не вводите</p>
       <label className="field"><span>Текущий пароль</span><input name="current" type="password" autoComplete="current-password" /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="modal__actions"><button className="btn btn--primary" disabled={busy}>Сохранить кошелёк</button></div>

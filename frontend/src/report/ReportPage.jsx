@@ -7,6 +7,7 @@ import StatusSelect from '../ui/StatusSelect.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import PayDialog from './PayDialog.jsx';
 import { reportText } from './reportText.js';
+import { findNetwork } from './trust.js';
 
 const addDays = (date, n) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n);
 const presets = () => {
@@ -123,7 +124,7 @@ export default function ReportPage() {
                     <tbody>{report.people.map((p) => (
                       <tr key={p.name}><td><b>{p.name}</b></td><td className="num">{p.count}</td><td className="num">{formatMoney(p.total)}</td><td className="num"><b>{formatMoney(p.to_pay)}</b></td><td className="num">{formatMoney(p.paid)}</td>
                         {wallets && <td className="num">{p.to_pay > 0 && nameKey(p.name) !== nameKey(me?.name) && (wallets.has(nameKey(p.name))
-                          ? <button type="button" className="btn btn--primary btn--small" onClick={() => openPay(p.name)}>Оплатить</button>
+                          ? <span className="pay-cell"><span className="hint">{findNetwork(wallets.get(nameKey(p.name)).network)?.short}</span><button type="button" className="btn btn--primary btn--small" onClick={() => openPay(p.name)}>Оплатить</button></span>
                           : <span className="hint">Кошелёк не указан</span>)}</td>}
                       </tr>
                     ))}</tbody>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseInline, parseMarkdown, toPlain } from '../src/markdown.js';
 import { fileMarkdown, readNode, splitText } from '../src/ui/editorText.js';
 import { reportText } from '../src/report/reportText.js';
+import { payWithExtension, toUnits, transferData } from '../src/report/extension.js';
 import { changedRecently, trustLink, walletInputError } from '../src/report/trust.js';
 import { dayString, parseDay, plural } from '../src/format.js';
 
@@ -57,18 +58,59 @@ test('сводка текстом', () => {
   assert.equal(dayString(parseDay('2026-02-28')), '2026-02-28');
 });
 
-test('ссылка Trust: USDT в сети Tron, адрес и сумма', () => {
-  const link = new URL(trustLink('TAddress', 35.5));
+test('ссылка Trust: USDT в выбранной сети, адрес и сумма', () => {
+  const link = new URL(trustLink('tron', 'TAddress', 35.5));
   assert.equal(link.origin + link.pathname, 'https://link.trustwallet.com/send');
   assert.deepEqual(Object.fromEntries(link.searchParams), { asset: 'c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', address: 'TAddress', amount: '35.5' });
+  assert.match(trustLink('bsc', '0x1', 1), /asset=c20000714_t0x55d398326f99059fF775485246999027B3197955/);
 });
 
-test('секретная фраза и ключ не уходят на сервер', () => {
-  assert.match(walletInputError('one two three four five six seven eight nine ten eleven twelve'), /секретную/);
-  assert.match(walletInputError('a'.repeat(64)), /секретную/);
-  assert.match(walletInputError('0x52908400098527886E0F7030069857D2E4169EE7'), /Tron/);
-  assert.equal(walletInputError('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'), '');
-  assert.equal(walletInputError(''), '');
+test('секретная фраза, ключ и адрес не той сети не уходят на сервер', () => {
+  const tron = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+  const evm = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  assert.match(walletInputError('', 'one two three four five six seven eight nine ten eleven twelve'), /секретную/);
+  assert.match(walletInputError('bsc', 'a'.repeat(64)), /секретную/);
+  assert.match(walletInputError('', evm), /Выберите сеть/);
+  assert.match(walletInputError('tron', evm), /Tron/);
+  assert.match(walletInputError('bsc', tron), /BNB/);
+  assert.deepEqual([walletInputError('tron', tron), walletInputError('polygon', evm), walletInputError('', '')], ['', '', '']);
   const now = Date.parse('2026-12-24');
   assert.deepEqual([changedRecently('2026-12-20', now), changedRecently('2026-12-01', now)], [true, false]);
+});
+
+test('расширение Trust: верные сумма, сеть и получатель, чужой кошелёк не трогаем', async () => {
+  const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  assert.deepEqual([toUnits(35.55, 6), toUnits(0.1, 18), toUnits(10.29, 6)], [35550000n, 100000000000000000n, 10290000n]);
+  const calls = [];
+  let chain = '0x1';
+  const trust = {
+    isTrustWallet: true,
+    request: async ({ method, params }) => {
+      calls.push([method, params?.[0]]);
+      if (method === 'eth_requestAccounts') return ['0xfrom'];
+      if (method === 'eth_chainId') return chain;
+      if (method === 'wallet_switchEthereumChain') { if (!trust.stuck) chain = params[0].chainId; return null; }
+      if (trust.reject) throw Object.assign(new Error('User rejected'), { code: 4001 });
+      return `0x${'ab'.repeat(32)}`;
+    },
+  };
+  globalThis.window = Object.assign(new EventTarget(), { ethereum: { isMetaMask: true, request: () => assert.fail('чужой кошелёк') } });
+  try {
+    await assert.rejects(payWithExtension('bsc', to, 1), /нет расширения/);
+    await assert.rejects(payWithExtension('tron', 'T', 1), /нет расширения/);
+    window.trustwallet = trust;
+    await payWithExtension('bsc', to, 15.5);
+    assert.deepEqual(calls.at(-1), ['eth_sendTransaction', {
+      from: '0xfrom', to: '0x55d398326f99059fF775485246999027B3197955', value: '0x0', data: transferData(to, 15500000000000000000n),
+    }]);
+    assert.equal(chain, '0x38');
+    trust.reject = true;
+    await assert.rejects(payWithExtension('bsc', to, 1), /отменён/);
+    trust.stuck = true; // сеть не переключилась — перевод не просим
+    calls.length = 0;
+    await assert.rejects(payWithExtension('polygon', to, 1), /Переключите/);
+    assert.equal(calls.some(([method]) => method === 'eth_sendTransaction'), false);
+  } finally {
+    delete globalThis.window;
+  }
 });

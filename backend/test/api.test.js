@@ -275,7 +275,7 @@ test('сводка сходится с задачами, оплаченная у
 
 test('кошелёк меняет только владелец с паролем, опечатка в адресе не проходит', async () => {
   const address = tronAddress(1);
-  const save = (wallet, current = 'test-password-1', options) => call('POST', '/me/wallet', { wallet, current }, options);
+  const save = (wallet, current = 'test-password-1', options, network = 'tron') => call('POST', '/me/wallet', { wallet, network, current }, options);
   assert.equal((await save(address, undefined, { auth: false })).status, 401);
   assert.match((await save(address, 'не тот')).body.error, /пароль/);
   const typo = address.slice(0, -1) + (address.endsWith('a') ? 'b' : 'a');
@@ -290,11 +290,27 @@ test('кошелёк меняет только владелец с пароле�
   assert.equal((await call('GET', '/wallets', undefined, { auth: false })).status, 401);
   assert.equal(JSON.stringify((await call('GET', '/users', undefined, { auth: false })).body).includes(address), false);
 
+  // Тот же адрес в другой сети — другой кошелёк. Пример адреса взят из описания EIP-55.
+  const evm = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  const saveIn = (network, wallet) => save(wallet, undefined, undefined, network);
+  for (const [network, wallet] of [['', evm], ['ton', evm], ['toString', evm], ['tron', evm], ['bsc', address], ['bsc', evm.replace('5aA', '5aa')], ['bsc', '0x55d398326f99059ff775485246999027b3197955']]) {
+    assert.equal((await saveIn(network, wallet)).status, 400, `${network} ${wallet}`);
+  }
+  assert.equal((await saveIn('bsc', evm.toLowerCase())).status, 200);
+  assert.equal((await saveIn('bsc', evm)).body.user.wallet_network, 'bsc');
+  await pool.query(`UPDATE users SET wallet_changed_at = now() - interval '30 days'`);
+  await saveIn('bsc', evm); // ничего не поменялось, дата прежняя
+  assert.ok(Date.now() - new Date((await call('GET', '/wallets')).body[0].changed_at) > 864e5);
+  await saveIn('polygon', evm);
+  const [moved] = (await call('GET', '/wallets')).body;
+  assert.deepEqual([moved.network, moved.wallet, Date.now() - new Date(moved.changed_at) < 60000], ['polygon', evm, true]);
+
   // Тёзка: чей кошелёк, непонятно, поэтому не показываем ни одного.
   await pool.query(`INSERT INTO users (login, name, password_hash) VALUES ('misha2', ' миша', 'x')`);
   assert.equal((await call('GET', '/wallets')).body.length, 0);
   await pool.query(`DELETE FROM users WHERE login = 'misha2'`);
-  assert.equal((await save('')).body.user.wallet, '');
+  const empty = (await save('')).body.user;
+  assert.deepEqual([empty.wallet, empty.wallet_network], ['', '']);
 });
 
 test('перевод отмечает все свои задачи сразу или ни одной', async () => {
