@@ -75,7 +75,7 @@ async function currentUser(pool, req) {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
   const { rows } = await pool.query(
-    `SELECT u.id, u.login, u.name, u.is_admin
+    `SELECT u.id, u.login, u.name, u.is_admin, u.wallet, u.wallet_network
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [sha256(token)],

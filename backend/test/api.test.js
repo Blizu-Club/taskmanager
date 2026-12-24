@@ -2,6 +2,7 @@
 // база, см. README). GitHub заменён локальным сервером, поэтому интернет не нужен.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -33,6 +34,15 @@ const create = async (fields) => {
   assert.equal(res.status, 201, JSON.stringify(res.body));
   return res.body;
 };
+// Правильный адрес Tron из выдуманных данных: в тестах не нужен ничей настоящий кошелёк.
+function tronAddress(seed) {
+  const sha = (d) => crypto.createHash('sha256').update(d).digest();
+  const body = Buffer.concat([Buffer.from([0x41]), sha(String(seed)).subarray(0, 20)]);
+  let n = BigInt(`0x${Buffer.concat([body, sha(sha(body)).subarray(0, 4)]).toString('hex')}`);
+  let out = '';
+  for (; n > 0n; n /= 58n) out = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Number(n % 58n)] + out;
+  return out;
+}
 const history = async (code) => (await call('GET', `/tasks/${code}/events`)).body;
 
 async function start() {
@@ -261,4 +271,68 @@ test('сводка сходится с задачами, оплаченная у
   assert.equal(r.earlier.paid_now.sum >= 15.5, true);
   assert.equal(r.earlier.to_pay.sum >= 10, true);
   assert.equal((await call('GET', '/report?from=2026-12-10&to=2026-12-01')).status, 400);
+});
+
+test('кошелёк меняет только владелец с паролем, опечатка в адресе не проходит', async () => {
+  const address = tronAddress(1);
+  const save = (wallet, current = 'test-password-1', options, network = 'tron') => call('POST', '/me/wallet', { wallet, network, current }, options);
+  assert.equal((await save(address, undefined, { auth: false })).status, 401);
+  assert.match((await save(address, 'не тот')).body.error, /пароль/);
+  const typo = address.slice(0, -1) + (address.endsWith('a') ? 'b' : 'a');
+  for (const bad of [typo, address.toLowerCase(), '0x52908400098527886E0F7030069857D2E4169EE7', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', 'слово '.repeat(12)]) {
+    assert.equal((await save(bad)).status, 400, bad);
+  }
+  assert.equal((await call('GET', '/wallets')).body.length, 0);
+  assert.equal((await save(` ${address} `)).body.user.wallet, address);
+  assert.equal((await call('GET', '/me')).body.user.wallet, address);
+  const [mine] = (await call('GET', '/wallets')).body;
+  assert.deepEqual([mine.name, mine.wallet, Boolean(mine.changed_at)], ['Миша', address, true]);
+  assert.equal((await call('GET', '/wallets', undefined, { auth: false })).status, 401);
+  assert.equal(JSON.stringify((await call('GET', '/users', undefined, { auth: false })).body).includes(address), false);
+
+  // Тот же адрес в другой сети — другой кошелёк. Пример адреса взят из описания EIP-55.
+  const evm = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+  const saveIn = (network, wallet) => save(wallet, undefined, undefined, network);
+  for (const [network, wallet] of [['', evm], ['ton', evm], ['toString', evm], ['tron', evm], ['bsc', address], ['bsc', evm.replace('5aA', '5aa')], ['bsc', '0x55d398326f99059ff775485246999027b3197955']]) {
+    assert.equal((await saveIn(network, wallet)).status, 400, `${network} ${wallet}`);
+  }
+  assert.equal((await saveIn('bsc', evm.toLowerCase())).status, 200);
+  assert.equal((await saveIn('bsc', evm)).body.user.wallet_network, 'bsc');
+  await pool.query(`UPDATE users SET wallet_changed_at = now() - interval '30 days'`);
+  await saveIn('bsc', evm); // ничего не поменялось, дата прежняя
+  assert.ok(Date.now() - new Date((await call('GET', '/wallets')).body[0].changed_at) > 864e5);
+  await saveIn('polygon', evm);
+  const [moved] = (await call('GET', '/wallets')).body;
+  assert.deepEqual([moved.network, moved.wallet, Date.now() - new Date(moved.changed_at) < 60000], ['polygon', evm, true]);
+
+  // Тёзка: чей кошелёк, непонятно, поэтому не показываем ни одного.
+  await pool.query(`INSERT INTO users (login, name, password_hash) VALUES ('misha2', ' миша', 'x')`);
+  assert.equal((await call('GET', '/wallets')).body.length, 0);
+  await pool.query(`DELETE FROM users WHERE login = 'misha2'`);
+  const empty = (await save('')).body.user;
+  assert.deepEqual([empty.wallet, empty.wallet_network], ['', '']);
+});
+
+test('перевод отмечает все свои задачи сразу или ни одной', async () => {
+  const a = await create({ title: 'А', price: 10.1, assignee: 'Рита' });
+  const b = await create({ title: 'Б', price: 0.2, assignee: 'рита ' });
+  const other = await create({ title: 'В', price: 5, assignee: 'Вадим' });
+  for (const t of [a, b, other]) await call('PATCH', `/tasks/${t.code}`, { status: 'done' });
+  const pay = (tasks, amount, options) => call('POST', '/payments', { tasks: tasks.map((t) => t.code), amount }, options);
+  assert.equal((await pay([a, b], 10.3, { auth: false })).status, 401);
+  assert.equal((await pay([], 1)).status, 400);
+  assert.equal((await pay([a, b], 10)).status, 409); // сумма не та
+  assert.equal((await pay([a, other], 15.1)).status, 409); // разные люди
+  assert.equal((await call('GET', `/tasks/${a.code}`)).body.status, 'done');
+
+  await pool.query('UPDATE users SET is_admin = false');
+  assert.equal((await pay([a, b], 10.3)).status, 403);
+  assert.equal((await call('GET', '/wallets')).status, 403);
+  await pool.query('UPDATE users SET is_admin = true');
+
+  assert.equal((await pay([a, b, a], 10.3)).body.paid, 2);
+  for (const t of [a, b]) assert.equal((await call('GET', `/tasks/${t.code}`)).body.status, 'paid');
+  const last = (await history(a.code)).at(-1);
+  assert.deepEqual([last.new_value, last.body, last.author], ['paid', 'Перевод 10.3 USDT, задач: 2', 'Миша']);
+  assert.equal((await pay([a, b], 10.3)).status, 409); // второй раз не отметить
 });
