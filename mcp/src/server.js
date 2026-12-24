@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { TrackerError } from './client.js';
 import {
   PRIORITIES, PROJECTS, STAGES, STATUSES, STORY_POINTS,
-  boardSummary, findTask, hasCode, nextCode, taskDetails, taskLine,
+  boardSummary, isClosed, parseRef, taskDetails, taskLine,
 } from './tasks.js';
 
 export function createServer(client) {
@@ -25,29 +25,32 @@ export function createServer(client) {
     }
   };
 
-  // Keys are short ("ПМ-41"), but the API works with numeric ids: look the key up first.
   async function resolve(ref) {
-    const tasks = await client.listTasks();
-    const task = findTask(tasks, ref);
-    if (!task) throw new TrackerError(`No task "${ref}". Use a key like ПМ-41 or TT-7, or a numeric id. list_tasks shows them.`, 404);
-    return { task, tasks };
+    const key = parseRef(ref);
+    try {
+      if (key) return await client.getTask(key);
+    } catch (err) {
+      if (err.status !== 404) throw err;
+    }
+    throw new TrackerError(`No task "${ref}". Use a key like PM-41 or TT-7, or a numeric id. list_tasks shows them.`, 404);
   }
 
-  const taskRef = z.string().min(1).describe('Task key like "ПМ-41" or "TT-7" (latin "PM-41" works too), or the numeric id');
+  const taskRef = z.string().min(1).describe('Task key like "PM-41" or "TT-7" (the old Cyrillic "ПМ-41" works too), or the numeric id');
 
   const fields = {
-    description: z.string().max(5000).optional().describe('What to do and what result is expected. Markdown is fine'),
-    project: z.enum(PROJECTS).optional().describe('ПМ — blizu marketplace, SB — SongBooks, TT — the tracker itself'),
+    description: z.string().max(10000).optional().describe('What to do and what result is expected. Markdown is fine'),
+    project: z.enum(PROJECTS).optional().describe('PM — blizu marketplace, SB — SongBooks, TT — the tracker itself'),
     stage: z.enum(STAGES).optional(),
     category: z.string().max(100).optional().describe('Free text, e.g. "Инфраструктура"'),
     priority: z.enum(PRIORITIES).optional(),
-    status: z.enum(STATUSES).optional(),
+    status: z.enum(STATUSES).optional()
+      .describe('review — waiting for testing, rework — returned for fixing, done — accepted, paid — the assignee was paid'),
     assignee: z.string().max(100).optional().describe('Person\'s name as it is shown in the tracker. Empty string removes the assignee'),
     price: z.number().min(0).optional().describe('Price in USDT'),
     complexity: z.union([z.literal(null), ...STORY_POINTS.map((n) => z.literal(n))]).optional()
       .describe('Story points: 1, 2, 3, 5, 8 or 13; null means "not estimated"'),
     due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('Deadline YYYY-MM-DD; null removes it'),
-    depends_on: z.string().max(500).optional().describe('Keys of tasks this one waits for, e.g. "ПМ-45, ПМ-116"'),
+    depends_on: z.string().max(500).optional().describe('Keys of tasks this one waits for, e.g. "PM-45, PM-116"'),
   };
 
   server.registerTool('board_summary', {
@@ -63,7 +66,7 @@ export function createServer(client) {
   server.registerTool('list_tasks', {
     title: 'List tasks',
     description: 'Tasks sorted the way the board shows them: critical first, then by price. '
-      + 'Done tasks are hidden unless include_done is true or status is "done".',
+      + 'Done and paid tasks are hidden unless include_done is true or that status is asked for.',
     inputSchema: {
       project: z.enum(PROJECTS).optional(),
       stage: z.enum(STAGES).optional(),
@@ -88,7 +91,7 @@ export function createServer(client) {
       free: args.only_free ? 1 : undefined,
       ready: args.only_ready ? 1 : undefined,
     });
-    if (!args.include_done && args.status !== 'done') tasks = tasks.filter((t) => t.status !== 'done');
+    if (!args.include_done && !args.status) tasks = tasks.filter((t) => !isClosed(t));
     if (args.assignee) {
       let name = args.assignee.trim();
       if (name.toLowerCase() === 'me') {
@@ -100,7 +103,7 @@ export function createServer(client) {
     }
     if (args.search) {
       const q = args.search.toLowerCase();
-      tasks = tasks.filter((t) => `${t.title}\n${t.description}`.toLowerCase().includes(q));
+      tasks = tasks.filter((t) => `${t.code} ${t.title}\n${t.description}`.toLowerCase().includes(q));
     }
     if (!tasks.length) return text('No tasks match these filters.');
     const limit = args.limit ?? 50;
@@ -111,29 +114,27 @@ export function createServer(client) {
 
   server.registerTool('get_task', {
     title: 'Open a task',
-    description: 'Everything about one task: description, dependencies, what waits for it, full change history and comments.',
+    description: 'Everything about one task: description, linked tasks, pull requests with their state, full change history and comments.',
     inputSchema: { task: taskRef },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, safe(async ({ task: ref }) => {
-    const { task } = await resolve(ref);
-    const events = await client.getEvents(task.id);
-    return text(taskDetails(task, events, today()));
+    const task = await resolve(ref);
+    const [events, pulls] = await Promise.all([client.getEvents(task.id), client.getPulls(task.id)]);
+    return text(taskDetails(task, events, pulls, today()));
   }));
 
   server.registerTool('create_task', {
     title: 'Create a task',
-    description: 'Creates a task. The key (like "TT-23") is added to the title automatically: the next free number in the project. '
+    description: 'Creates a task. The tracker gives it the next free key in the project (like "TT-23"). '
       + 'The team gets a Telegram notification, as when a task is created on the website.',
     inputSchema: {
-      title: z.string().min(1).max(180).describe('Short title without the key, e.g. "Export tasks to CSV"'),
+      title: z.string().min(1).max(200).describe('Short title without the key, e.g. "Export tasks to CSV"'),
       ...fields,
-      project: z.enum(PROJECTS).describe('ПМ — blizu marketplace, SB — SongBooks, TT — the tracker itself'),
+      project: z.enum(PROJECTS).describe('PM — blizu marketplace, SB — SongBooks, TT — the tracker itself'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, safe(async ({ title, ...rest }) => {
-    const tasks = await client.listTasks();
-    const fullTitle = hasCode(title) ? title.trim() : `${nextCode(tasks, rest.project)} ${title.trim()}`;
-    const task = await client.createTask({ ...rest, title: fullTitle });
+  }, safe(async (fields) => {
+    const task = await client.createTask(fields);
     return text(`Created:\n${taskLine(task, today())}`);
   }));
 
@@ -143,20 +144,23 @@ export function createServer(client) {
       + 'To take a free task for yourself, use take_task instead.',
     inputSchema: {
       task: taskRef,
-      title: z.string().min(1).max(200).optional().describe('New full title. Keep the key at the start, e.g. "ПМ-41 New name"'),
+      title: z.string().min(1).max(200).optional().describe('New title without the key'),
       ...fields,
+      comment: z.string().max(5000).optional()
+        .describe('Goes together with a new status: why it was returned, what to check. Shown in the task chat'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, safe(async ({ task: ref, ...changes }) => {
+  }, safe(async ({ task: ref, comment, ...changes }) => {
+    if (comment && !changes.status) return fail('A comment here goes with a status change. For a plain message use comment_task.');
     const updates = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
     if (!Object.keys(updates).length) return fail('Nothing to change: pass at least one field.');
-    const { task: before } = await resolve(ref);
-    const after = await client.updateTask(before.id, updates);
+    const before = await resolve(ref);
+    const after = await client.updateTask(before.id, { ...updates, comment });
     const changed = Object.keys(updates)
       .filter((f) => String(before[f] ?? '') !== String(after[f] ?? ''))
       .map((f) => `${f}: "${before[f] ?? ''}" → "${after[f] ?? ''}"`);
     return text(changed.length
-      ? `Updated ${after.code ?? `#${after.id}`}:\n${changed.join('\n')}\n\n${taskLine(after, today())}`
+      ? `Updated ${after.code}:\n${changed.join('\n')}\n\n${taskLine(after, today())}`
       : `Nothing changed: the task already had these values.\n${taskLine(after, today())}`);
   }));
 
@@ -167,10 +171,10 @@ export function createServer(client) {
     inputSchema: { task: taskRef },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, safe(async ({ task: ref }) => {
-    const { task } = await resolve(ref);
+    const task = await resolve(ref);
     if (task.blocked) {
-      const waiting = task.dependencies.filter((d) => d.id && d.status !== 'done').map((d) => `${d.code} (${d.status})`);
-      return fail(`${task.code ?? `#${task.id}`} is blocked by ${waiting.join(', ')}. Finish those first or ask the team.`);
+      const waiting = task.dependencies.filter((d) => d.id && !isClosed(d)).map((d) => `${d.code} (${d.status})`);
+      return fail(`${task.code} is blocked by ${waiting.join(', ')}. Finish those first or ask the team.`);
     }
     const after = await client.takeTask(task.id);
     return text(`Taken:\n${taskLine(after, today())}`);
@@ -179,12 +183,12 @@ export function createServer(client) {
   server.registerTool('comment_task', {
     title: 'Comment on a task',
     description: 'Adds a comment to the task. The team gets it in Telegram.',
-    inputSchema: { task: taskRef, text: z.string().min(1).max(2000) },
+    inputSchema: { task: taskRef, text: z.string().min(1).max(5000) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, safe(async ({ task: ref, text: body }) => {
-    const { task } = await resolve(ref);
+    const task = await resolve(ref);
     await client.addComment(task.id, body);
-    return text(`Comment added to ${task.code ?? `#${task.id}`}.`);
+    return text(`Comment added to ${task.code}.`);
   }));
 
   return server;

@@ -15,30 +15,29 @@ and sends the usual Telegram notification to the team.
 
 | Tool | What it does | Changes data |
 |---|---|---|
-| `board_summary` | Per project: counts by status, overdue, critical, waiting for review, blocked, free to take | no |
+| `board_summary` | Per project: counts by status, overdue, critical, returned for fixing, waiting for review, not paid yet, blocked, free to take | no |
 | `list_tasks` | Filters by project, stage, status, priority, category, assignee (`me` works), free/ready, text search | no |
-| `get_task` | One task: description, dependencies, what waits for it, full history and comments | no |
-| `create_task` | New task; the key (`TT-23`) is added to the title automatically | yes |
-| `update_task` | Changes only the fields passed; reports what actually changed | yes |
+| `get_task` | One task: description, links, pull requests and their state, full history and comments | no |
+| `create_task` | New task; the tracker gives it the next key (`TT-23`) | yes |
+| `update_task` | Changes only the fields passed, with a comment for a status change if needed; reports what actually changed | yes |
 | `take_task` | Assigns the task to the server's user; refuses if it is blocked or someone else took it | yes |
 | `comment_task` | Adds a comment | yes |
 
 There is no delete tool on purpose: deleting stays in the web interface, for admins only.
 
-Tasks are referred to by key, the way the team says them: `ПМ-41`, `TT-7`. Typing `PM-41` on
-an English keyboard finds `ПМ-41` too.
+Tasks are referred to by key: `PM-41`, `TT-7`. The old Cyrillic `ПМ-41` finds `PM-41` too.
 
 ## Example
 
 > **You:** What's burning in the marketplace project?
 >
-> **Claude** *(calls `board_summary`)*: 44 tasks, 43 of them new. The bottleneck is ПМ-41
+> **Claude** *(calls `board_summary`)*: 44 tasks, 43 of them new. The bottleneck is PM-41
 > "Project skeleton": it has been in review since Dec 8, and 41 tasks are blocked, most of them
-> waiting for it directly or through ПМ-43. Only two tasks can be taken right now: ПМ-99 and ПМ-2.
+> waiting for it directly or through PM-43. Only two tasks can be taken right now: PM-99 and PM-2.
 >
-> **You:** Take ПМ-99 and add a comment that I'll start tomorrow.
+> **You:** Take PM-99 and add a comment that I'll start tomorrow.
 >
-> **Claude** *(calls `take_task`, then `comment_task`)*: Done. ПМ-99 is yours and in progress;
+> **Claude** *(calls `take_task`, then `comment_task`)*: Done. PM-99 is yours and in progress;
 > the team got the comment in Telegram.
 
 ## Setup
@@ -111,7 +110,7 @@ you run it, so the board always has something overdue and something due soon.
 npm test
 ```
 
-Unit tests cover key lookup, the next free key and the summary. The end-to-end test starts the
+Unit tests cover key parsing, task text and the summary. The end-to-end test starts the
 real server over stdio, connects to a tracker and walks a task from creation to review; it
 creates tasks, so point it only at a disposable tracker:
 
@@ -124,5 +123,5 @@ TRACKER_E2E=1 TRACKER_URL=http://127.0.0.1:8091 TRACKER_LOGIN=... TRACKER_PASSWO
 - `src/index.js` — entry point: reads the environment and connects over stdio
 - `src/server.js` — the tools and their input schemas
 - `src/client.js` — REST client: login, session cookie, one retry when the session expires
-- `src/tasks.js` — key lookup, next key, text the model reads
+- `src/tasks.js` — key parsing and the text the model reads
 - `demo/` — demo tracker: Docker Compose, a proxy config and the seed script

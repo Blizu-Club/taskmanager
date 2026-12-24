@@ -5,7 +5,7 @@
 //   TELEGRAM_THREAD_ID — id темы, если в группе включены темы (необязательно);
 //   PUBLIC_URL         — адрес трекера, чтобы в сообщении была ссылка на задачу.
 // Без токена и чата уведомления просто выключены. Ошибка Telegram не ломает сохранение задачи.
-const { taskCode } = require('./deps');
+const { STATUS_LABEL } = require('./constants');
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
@@ -13,19 +13,24 @@ const THREAD_ID = Number(process.env.TELEGRAM_THREAD_ID) || undefined;
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const enabled = Boolean(TOKEN && CHAT_ID);
 
-const STATUS_LABEL = { new: 'Новая', in_progress: 'В работе', review: 'На проверке', done: 'Готово' };
 // О каких новых статусах сообщать. «В работе» не шлём: об этом сообщает «взял(а) задачу».
-const ANNOUNCED_STATUSES = ['review', 'done'];
+const STATUS_ICON = { review: '👀', rework: '🔧', done: '✅', paid: '💸' };
 
 // Сообщение уходит с parse_mode HTML, поэтому всё, что ввели люди, экранируем.
 const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// Название задачи ссылкой на её окно в трекере: …/#ПМ-99 или …/#49.
+// Ключ и название задачи, ключ — ссылкой на её страницу: …/tickets/pm-99.
 function taskLink(task) {
-  if (!PUBLIC_URL) return `<b>${esc(task.title)}</b>`;
-  const anchor = encodeURIComponent(taskCode(task.title) || String(task.id));
-  return `<a href="${esc(`${PUBLIC_URL}/#${anchor}`)}">${esc(task.title)}</a>`;
+  const name = `${esc(task.code)} ${esc(task.title)}`;
+  if (!PUBLIC_URL) return `<b>${name}</b>`;
+  return `<a href="${esc(`${PUBLIC_URL}/tickets/${task.code.toLowerCase()}`)}">${name}</a>`;
 }
+
+// Картинка в тексте — это ссылка вида ![](/api/files/…), в Telegram она бесполезна.
+const preview = (body) => {
+  const text = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '[картинка]');
+  return esc(text.length > 300 ? `${text.slice(0, 300)}…` : text);
+};
 
 async function send(text) {
   if (!enabled) return;
@@ -54,22 +59,21 @@ function created(task, user) {
   send(`🆕 ${esc(user.name)} создал(а) задачу\n${taskLink(task)}`);
 }
 
-function changes(old, task, user) {
+function changes(old, task, user, comment = '') {
   if (!old.assignee && task.assignee) {
     const self = task.assignee === user.name;
     send(self
       ? `🙋 ${esc(user.name)} взял(а) задачу\n${taskLink(task)}`
       : `👤 ${esc(user.name)} назначил(а) ${esc(task.assignee)}\n${taskLink(task)}`);
   }
-  if (old.status !== task.status && ANNOUNCED_STATUSES.includes(task.status)) {
-    const icon = task.status === 'done' ? '✅' : '👀';
-    send(`${icon} ${taskLink(task)}\n${esc(STATUS_LABEL[old.status])} → <b>${esc(STATUS_LABEL[task.status])}</b> · ${esc(user.name)}`);
+  if (old.status !== task.status && STATUS_ICON[task.status]) {
+    send(`${STATUS_ICON[task.status]} ${taskLink(task)}\n${esc(STATUS_LABEL[old.status])} → <b>${esc(STATUS_LABEL[task.status])}</b> · ${esc(user.name)}`
+      + (comment ? `\n${preview(comment)}` : ''));
   }
 }
 
 function comment(task, body, user) {
-  const short = body.length > 300 ? `${body.slice(0, 300)}…` : body;
-  send(`💬 ${esc(user.name)} в ${taskLink(task)}:\n${esc(short)}`);
+  send(`💬 ${esc(user.name)} в ${taskLink(task)}:\n${preview(body)}`);
 }
 
 module.exports = { enabled, created, changes, comment };

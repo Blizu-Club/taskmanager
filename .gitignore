@@ -4,3 +4,4 @@ npm-debug.log*
 .DS_Store
 backups/
 mcp/demo/video/recording/
+dist/

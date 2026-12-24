@@ -3,11 +3,11 @@
 **Live:** https://tasktracker.blizu.club
 
 A task board for a small team working on several projects at once. Each task has a key
-(`PM-41`, `TT-7`), project, stage, priority, story points, price, assignee, dependencies,
-comments and a change history. Free tasks are shown first, so a developer can pick one and
-take it with one click.
+(`PM-41`, `TT-7`) and its own page with a chat, pasted screenshots, linked tasks, GitHub pull
+requests and a full change history. A report for any period shows which tasks were closed, how
+much each person is owed and how much is already paid.
 
-**Stack:** Node.js + Express REST API, PostgreSQL, plain HTML/CSS/JavaScript frontend,
+**Stack:** Node.js + Express REST API, PostgreSQL, React + Vite frontend,
 Telegram notifications, Docker Compose, deployed to a Linux VPS behind an Nginx reverse proxy
 with HTTPS.
 
@@ -15,7 +15,10 @@ with HTTPS.
 - REST API with filters, partial updates (`PATCH`), input validation and a safe "take task"
   endpoint that returns `409` if someone else took it first;
 - database migrations that add new columns to a live database without losing data;
-- login, roles (admin can delete), comments and an audit log of every change;
+- login, roles (admin can delete), a chat per task and an audit log of every change;
+- file uploads with type detection by content, and a text editor where a screenshot is pasted
+  straight from the clipboard;
+- GitHub pull request state on the task page: open, merged, conflicts, test results;
 - Telegram notifications to the team chat when a task is created, changed or commented on;
 - Docker Compose setup for the server and a separate one for local development;
 - an MCP server ([mcp/](mcp/README.md)) so Claude can read the board, create and take tasks
@@ -29,7 +32,7 @@ set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localh
 
 ## Таск-трекер команды (по-русски)
 
-Веб-приложение для задач нескольких проектов: **ПМ** (площадка [blizu](https://blizu.drillcloud.ru/)),
+Веб-приложение для задач нескольких проектов: **PM** (площадка [blizu](https://blizu.drillcloud.ru/)),
 **SB** (SongBooks) и **TT** (сам TaskTracker).
 
 У каждой задачи есть:
@@ -37,25 +40,37 @@ set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localh
 | Поле | Значения |
 |---|---|
 | название, описание, исполнитель | свободный текст |
-| проект | ПМ, SB, TT |
+| проект | PM, SB, TT |
 | этап | Пилот 0.9, Этап 2, Бэклог |
 | категория | свободный текст (Инфраструктура, Вход и Хартия, …) |
 | сложность | story points: 1, 2, 3, 5, 8, 13 или «не оценено» |
 | важность | Критично, Высокая, Обычная, Низкая |
 | цена | число в USDT |
-| статус | Новая, В работе, На проверке, Готово |
-| зависит от | ключи других задач, например `ПМ-45, ПМ-116` |
+| статус | Новая, В работе, Ожидает тестирования, Необходимо исправление, Выполнена, Оплачена |
+| срок | дата |
 
-В интерфейсе можно:
-- переключаться между проектами, фильтровать задачи по этапу, категории, важности и статусу,
-  искать по названию или исполнителю;
-- видеть витрину, отсортированную по важности (критичные сверху), внутри — по цене;
-- добавить новую задачу;
-- изменить любое поле существующей задачи (статус можно поменять прямо в списке);
-- удалить задачу.
+Ключ (`PM-41`) выдаёт сам трекер. При смене проекта задача получает новый ключ, старый продолжает её открывать.
+
+## Как пользоваться
+
+Смотреть можно без входа. Чтобы менять, нажмите «Войти».
+
+- **Провести задачу.** Откройте её, поменяйте статус справа вверху или прямо в чате: рядом с
+  «Отправить» выберите новый статус, и сообщение сохранится вместе с ним. Порядок статусов не ограничен.
+- **Прочитать историю.** Вкладка «История» рядом с чатом: что изменилось, кто, когда и на ком была задача.
+- **Вставить картинку.** Ctrl+V в описании или в чате, можно перетащить файл или нажать скрепку.
+  До 10 МБ. Нажмите на картинку, чтобы открыть её целиком, Esc возвращает к задаче.
+- **Связать задачи.** Блок «Связанные задачи»: ждёт, блокирует, связана, дублирует. Связь видна в обеих.
+- **Прикрепить PR.** Вставьте ссылку на pull request. Трекер покажет, открыт он или влит, есть ли
+  конфликт и прошли ли тесты. Можно прикрепить несколько.
+- **Посчитать оплату.** Страница «Сводка»: выберите даты «с» и «по», нажмите «Скопировать для чата».
+  Оплатили задачу — поставьте ей «Оплачена» прямо в таблице, сумма перейдёт из «к оплате» в «оплачено».
+
+В сводку попадают задачи, которые сейчас в статусе «Выполнена» или «Оплачена», а в «Выполнена» их
+последний раз перевели внутри периода. Долги и оплаты за прошлые периоды показаны отдельной строкой.
 
 Данные хранятся в PostgreSQL. База запускается отдельным контейнером
-и сохраняет данные в Docker-томе, поэтому они не пропадают после перезапуска контейнеров.
+и сохраняет данные в Docker-томе, вложения лежат в отдельном томе: после перезапуска контейнеров всё на месте.
 
 ## Как это устроено
 
@@ -70,9 +85,13 @@ set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localh
 
 | Папка / файл         | Что внутри                                                    |
 |----------------------|---------------------------------------------------------------|
-| `frontend/`          | Страница (HTML, CSS, JS) и настройки nginx, который её отдаёт |
-| `backend/server.js`  | REST API для задач, при запуске сам создаёт таблицу в базе и добавляет новые колонки (миграция) |
-| `docker-compose.yml` | Три контейнера: `frontend`, `backend`, `db` и том `pgdata`. Так проект работает на сервере |
+| `frontend/src/tasks/` | Список с фильтрами, страница задачи, форма, чат, история, связи, PR, вложения |
+| `frontend/src/ui/`   | Общие части: редактор текста с картинками, окна, просмотр картинки |
+| `frontend/src/auth/`, `frontend/src/report/` | Вход и смена пароля; сводка             |
+| `backend/server.js`  | REST API                                                      |
+| `backend/schema.js`  | Таблицы базы. При запуске сам создаёт их и переносит старые данные (миграция) |
+| `backend/files.js`, `pulls.js`, `links.js`, `report.js`, `notify.js` | Вложения, PR с GitHub, связи, сводка, Telegram |
+| `docker-compose.yml` | Три контейнера: `frontend`, `backend`, `db` и тома `pgdata`, `uploads`. Так проект работает на сервере |
 | `docker-compose.local.yml`, `deploy/local-proxy.conf` | Локальный прокси для запуска на своём компьютере |
 
 ### API
@@ -80,50 +99,61 @@ set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localh
 | Метод    | Адрес             | Что делает                                      |
 |----------|-------------------|-------------------------------------------------|
 | `GET`    | `/api/tasks`      | Список задач (по важности, затем по цене), можно с фильтрами |
-| `GET`    | `/api/tasks/:id`  | Одна задача                                     |
+| `GET`    | `/api/tasks/:ref`  | Одна задача                                     |
 | `POST`   | `/api/tasks`      | Создать задачу                                  |
-| `PATCH`  | `/api/tasks/:id`  | Изменить любые поля задачи                      |
-| `DELETE` | `/api/tasks/:id`  | Удалить задачу (только администратор)           |
-| `GET`    | `/api/tasks/:id/events`   | История изменений и комментарии задачи  |
-| `POST`   | `/api/tasks/:id/comments` | Добавить комментарий `{"body": "…"}`    |
-| `POST`   | `/api/tasks/:id/take`     | Взять задачу: исполнитель — вошедший, «Новая» → «В работе»; `409`, если её уже взяли |
+| `PATCH`  | `/api/tasks/:ref`  | Изменить любые поля задачи                      |
+| `DELETE` | `/api/tasks/:ref`  | Удалить задачу (только администратор)           |
+| `GET`    | `/api/tasks/:ref/events`   | История изменений и комментарии задачи  |
+| `POST`   | `/api/tasks/:ref/comments` | Добавить комментарий `{"body": "…"}`    |
+| `POST`   | `/api/tasks/:ref/take`     | Взять задачу: исполнитель — вошедший, «Новая» → «В работе»; `409`, если её уже взяли |
+| `GET`, `POST` | `/api/tasks/:ref/pulls`  | PR задачи; прикрепить `{"url": "https://github.com/…/pull/12"}` |
+| `POST`   | `/api/tasks/:ref/links`   | Связать `{"type": "blocks", "direction": "out", "task": "PM-43"}` |
+| `DELETE` | `/api/tasks/:ref/pulls/:id`, `/api/tasks/:ref/links/:id` | Убрать PR или связь |
+| `GET`    | `/api/tasks/:ref/files`   | Вложения задачи                         |
+| `POST`   | `/api/files?name=…&task=PM-41` | Загрузить файл, тело запроса — сам файл |
+| `GET`, `DELETE` | `/api/files/:id`   | Скачать или удалить файл                |
+| `GET`    | `/api/report?from=…&to=…` | Сводка за период, границы — время в ISO 8601, `to` не входит |
+| `GET`    | `/api/users`      | Имена пользователей для подсказок               |
 | `POST`   | `/api/me/password` | Сменить свой пароль `{"current": "…", "password": "…"}` |
 | `POST`   | `/api/login`      | Вход `{"login": "…", "password": "…"}`, ставит cookie |
 | `POST`   | `/api/logout`     | Выход                                           |
 | `GET`    | `/api/me`         | Кто вошёл (`user: null` — гость)                |
 
+`:ref` — ключ (`PM-41`) или номер из базы. К смене статуса в `PATCH` можно добавить `comment`.
+
 **Вход.** Смотреть задачи, историю и связи можно без входа. Создавать, менять и комментировать —
 только после входа (иначе ответ `401`), удалять — только администратору (`403`).
+Выполненные и оплаченные задачи не удаляются (`409`): по ним считается сводка.
 Каждое изменение поля записывается в историю: кто, когда, что было и что стало.
 
-**Связи.** Ключ задачи — начало названия (`ПМ-43 Схема БД` → `ПМ-43`). Поле `depends_on` —
-ключи через запятую или диапазон (`ПМ-43, ПМ-37`, `TT-12…TT-19`). В ответе у задачи есть
-`code`, `dependencies` (от чего зависит, со статусами), `blocks` (кто ждёт её) и `blocked`
-(`true`, если хоть одна найденная зависимость ещё не `done`).
+**Связи.** Виды: `blocks` (блокирует), `relates` (связана), `duplicates` (дублирует). В ответе у задачи
+есть `links`, `dependencies` (от чего зависит, со статусами), `blocks` (кто ждёт её) и `blocked`
+(`true`, если хоть одна зависимость ещё не закончена). Поле `depends_on` — короткая запись
+зависимостей ключами через запятую или диапазоном (`PM-43, PM-37`, `TT-12…TT-19`).
 
 Фильтры `GET /api/tasks` (можно сочетать, неверное значение — ответ `400`):
 
 | Параметр   | Пример                  | Что оставляет                                  |
 |------------|-------------------------|------------------------------------------------|
-| `project`  | `?project=ПМ`           | задачи проекта: `ПМ`, `SB`, `TT`               |
+| `project`  | `?project=PM`           | задачи проекта: `PM`, `SB`, `TT`               |
 | `stage`    | `?stage=Пилот 0.9`      | задачи этапа: `Пилот 0.9`, `Этап 2`, `Бэклог`  |
 | `priority` | `?priority=critical`    | `critical`, `high`, `normal`, `low`            |
-| `status`   | `?status=new`           | `new`, `in_progress`, `review`, `done`         |
+| `status`   | `?status=new`           | `new`, `in_progress`, `review`, `rework`, `done`, `paid` |
 | `category` | `?category=Сделки`      | задачи категории                               |
 | `free`     | `?free=1`               | свободные: без исполнителя и в статусе `new`   |
 | `ready`    | `?ready=1`              | можно брать: `new` и все зависимости готовы    |
 
-Например, свободные критичные задачи пилота ПМ:
-`/api/tasks?project=ПМ&stage=Пилот 0.9&priority=critical&free=1`
+Например, свободные критичные задачи пилота PM:
+`/api/tasks?project=PM&stage=Пилот 0.9&priority=critical&free=1`
 
 Пример тела запроса `POST` / `PATCH` (обязательно только `title`, остальные поля получат значения по умолчанию):
 
 ```json
 {
-  "project": "ПМ",
+  "project": "PM",
   "stage": "Пилот 0.9",
   "category": "Лента и карточки",
-  "title": "ПМ-12 Сверстать карточку услуги",
+  "title": "Сверстать карточку услуги",
   "description": "Карточка с фото, ценой и кнопкой «Заказать»",
   "complexity": 3,
   "priority": "high",
@@ -131,7 +161,7 @@ set `ADMIN_PASSWORD`, then `docker compose up -d --build` and open http://localh
   "currency": "USDT",
   "assignee": "Михаил",
   "status": "in_progress",
-  "depends_on": "ПМ-41"
+  "depends_on": "PM-41"
 }
 ```
 
@@ -196,17 +226,17 @@ docker compose exec backend node users.js admin artem            # unadmin — �
 
 ## Удобства
 
-- **Ссылка на задачу:** `…/#ПМ-99` (или `…/#49`, если у задачи нет ключа) сразу открывает её окно.
-  Кнопка «Ссылка» в окне задачи копирует адрес.
-- **Фильтры в адресе:** `?project=ПМ&status=ready&sort=due` — ссылкой можно поделиться.
+- **Ссылка на задачу:** `…/tickets/pm-99`. Старые ссылки вида `…/#ПМ-99` тоже открываются.
+  Ключ в тексте (`PM-99` или `ПМ-99`) сам становится ссылкой.
+- **Фильтры в адресе:** `?project=PM&status=ready&sort=due` — ссылкой можно поделиться.
 - **Срок** (`due_date`, `ГГГГ-ММ-ДД`): на карточке «до 12 дек.», «срок завтра», «просрочено».
 - **Markdown** в описании и комментариях: `**жирный**`, `*курсив*`, `` `код` ``, ссылки, списки `- `.
 - **Тёмная тема:** кнопка с луной в шапке, выбор запоминается в браузере.
 
 ## Уведомления в Telegram
 
-Бот пишет в чат команды: новая задача, кто-то взял задачу, статус «На проверке» или «Готово»,
-новый комментарий. Как включить:
+Бот пишет в чат команды: новая задача, кто-то взял задачу, статус «Ожидает тестирования»,
+«Необходимо исправление», «Выполнена» или «Оплачена», новое сообщение в чате задачи. Как включить:
 
 1. В Telegram напишите [@BotFather](https://t.me/BotFather) → `/newbot` → получите токен.
 2. Добавьте бота в группу команды и отправьте в группу любое сообщение.
@@ -219,6 +249,24 @@ docker compose exec backend node users.js admin artem            # unadmin — �
 Токен — как пароль: только в `.env` на сервере, не в git и не в чатах.
 
 Пароль печатается один раз — передайте его человеку лично. В базе хранится только хеш.
+
+## Состояние PR с GitHub
+
+Для открытых репозиториев ничего настраивать не нужно. Состояние обновляется, когда открывают карточку
+(не чаще раза в две минуты), и само раз в 15 минут. Без токена GitHub разрешает 60 запросов в час с
+адреса сервера, одна проверка PR — три запроса. Если лимит кончился, карточка показывает последнее
+известное состояние и причину. Для большего числа PR задайте `GITHUB_TOKEN` в `.env`.
+
+## Тесты
+
+```bash
+cd backend && npm install && DB_HOST=127.0.0.1 DB_PORT=5432 npm test   # нужна пустая база PostgreSQL
+cd frontend && npm install && npm test
+cd mcp && npm install && npm test
+```
+
+Страница с мгновенным обновлением при правке кода: `npm run dev` в папке `frontend`, бэкенд рядом на порту 3000
+(или его адрес в `API_URL`).
 
 ## Общий прокси и HTTPS
 
@@ -242,13 +290,16 @@ docker compose exec backend node users.js admin artem            # unadmin — �
 Прокси находит контейнеры по `container_name` из `docker-compose.yml`: если их переименовать,
 нужно поправить и маршрут.
 
+Чтобы загружались вложения больше 1 МБ, в блоке `server` трекера нужна строка
+`client_max_body_size 12m;`.
+
 Маршрут трекера - блок `server` для `tasktracker.blizu.club` в `nginx.conf` репозитория
 lessons-proxy. Как его добавить или изменить, написано в README того репозитория.
 
 ## Резервные копии
 
-`scripts/backup.sh` сохраняет всю базу (задачи, пользователи, история) в `backups/` и удаляет
-копии старше 14 дней. Включить раз в сутки, в 03:00 (на сервере, путь — к папке трекера):
+`scripts/backup.sh` сохраняет базу (задачи, пользователи, история, чат) и вложения в `backups/`.
+Копии базы старше 14 дней удаляются, вложения копируются один раз и остаются. Включить раз в сутки, в 03:00 (на сервере, путь — к папке трекера):
 
 ```sh
 echo '0 3 * * * root sh /root/TaskTrecker/scripts/backup.sh >> /var/log/tasktracker-backup.log 2>&1' > /etc/cron.d/tasktracker-backup

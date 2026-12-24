@@ -1,6 +1,13 @@
+# 1. Сборка: React и Vite нужны только здесь.
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# 2. Готовые файлы отдаёт nginx.
 FROM nginx:1.27-alpine
-
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY index.html style.css markdown.js script.js /usr/share/nginx/html/
-
+COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
