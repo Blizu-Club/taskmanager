@@ -439,6 +439,8 @@ h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; font-
 .totals dd { margin: 0; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .totals dd.hint, .totals .totals__flow { font-size: 14px; font-weight: 600; }
 .notice { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--st-progress-bg); color: var(--st-progress); font-weight: 600; font-size: 14px; }
+.notice--action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.notice--action .btn { flex: none; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -472,7 +474,7 @@ td a { color: inherit; text-decoration: none; }
   .task__meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .status-select { max-width: 100%; }
   .page > .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-  .report > .toolbar { grid-template-columns: minmax(0, 1fr); }
+  .page.report > .toolbar { grid-template-columns: minmax(0, 1fr); }
   .search { grid-column: 1 / -1; }
   .filter { max-width: none; min-width: 0; }
   /* Проекты и статусы листаются вбок и не занимают весь экран */
@@ -546,13 +548,62 @@ td a { color: inherit; text-decoration: none; }
 .pay__qr { flex: none; width: 168px; height: 168px; border-radius: 10px; }
 .pay > .btn { justify-content: center; }
 .pay .pay__open { display: none; text-decoration: none; }
-/* На узком экране администратору остаются имя, сумма к оплате и кнопка: так она видна сразу. */
-@media (max-width: 650px) {
-  .pay-cell { gap: 6px; }
-  .table--pay :is(th, td) { padding-right: 6px; }
-  .table--pay :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5)) { display: none; }
-}
 @media (pointer: coarse) {
   .pay__scan, .pay .pay__extension { display: none; }
   .pay .pay__open { display: inline-flex; }
+}
+
+/* ---------- Сводка на телефоне ---------- */
+.report__dates { display: flex; gap: 8px; }
+.totals__flow span { display: block; }
+@media (max-width: 640px) {
+  .report .page__head { flex-wrap: nowrap; }
+  .report .page__head .btn { height: 38px; padding: 0 16px; font-size: 14px; }
+  .report__wide { display: none; }
+
+  /* Даты в одну строку, готовые периоды под ними листаются вбок */
+  .report > .toolbar { gap: 10px; }
+  .report__dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .period input { flex: 1; width: 100%; min-width: 0; padding: 0 8px; text-align: center; -webkit-appearance: none; appearance: none; }
+  .period input::-webkit-date-and-time-value { text-align: center; }
+  .report .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; }
+
+  /* Три суммы в ряд, движение задач одной строкой под ними */
+  .totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .totals div { padding: 12px; }
+  .totals div:nth-child(3) { border-left: 1px solid var(--border); border-top: 0; }
+  .totals div:nth-child(4) { grid-column: 1 / -1; border-left: 0; }
+  .totals dd { font-size: 17px; white-space: nowrap; }
+  .totals .totals__flow { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 14px; }
+
+  /* Кому сколько: имя, к оплате и оплачено. Администратору вместо «Оплачено» нужна кнопка */
+  .table--people :is(th, td):is(:nth-child(2), :nth-child(3)),
+  .table--pay :is(th, td):nth-child(5) { display: none; }
+  .table--people :is(th, td):last-child { padding-right: 0; }
+  .pay-cell { gap: 6px; }
+
+  /* Закрытые задачи: вместо широкой таблицы карточка на каждую */
+  .table--tasks, .table--tasks tbody { display: block; }
+  .table--tasks thead { display: none; }
+  .table--tasks tr { display: grid; grid-template-columns: minmax(0, 1fr) 60px minmax(72px, max-content); gap: 4px 8px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--border); }
+  .table--tasks tr:first-child { padding-top: 4px; }
+  .table--tasks tr:last-child { border-bottom: 0; padding-bottom: 0; }
+  .table--tasks td { padding: 0; border: 0; }
+  .table--tasks td:nth-child(1) { grid-area: 1 / 1 / 2 / 3; padding-bottom: 4px; font-size: 15px; }
+  .table--tasks td:nth-child(5) { grid-area: 1 / 3; align-self: start; font-size: 15px; font-weight: 800; }
+  .table--tasks td:nth-child(2) { grid-area: 2 / 1; font-weight: 600; }
+  .table--tasks td:nth-child(6) { grid-area: 2 / 2 / 5 / 4; }
+  .table--tasks .status-select { width: 140px; }
+  .table--tasks td:is(:nth-child(3), :nth-child(4)) { grid-column: 1; color: var(--muted); font-size: 13px; }
+  .table--tasks td:nth-child(3) { grid-row: 3; }
+  .table--tasks td:nth-child(4) { grid-row: 4; }
+  .table--tasks td[data-label]::before { content: attr(data-label); }
+  .table--tasks td:nth-child(4):not([data-label]) { display: none; }
+}
+@media (max-width: 640px) and (pointer: coarse) {
+  /* Календарь на телефоне открывается нажатием на дату, значок только занимает место */
+  .period input::-webkit-calendar-picker-indicator { display: none; }
+}
+@media (max-width: 374px) {
+  .pay-cell { flex-direction: column; align-items: flex-end; gap: 4px; }
 }

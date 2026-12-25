@@ -16,6 +16,7 @@ function ThemeButton() {
   const toggle = () => {
     const next = dark ? 'light' : 'dark';
     root.dataset.theme = next;
+    document.querySelector('meta[name="theme-color"]').content = next === 'dark' ? '#161513' : '#f7f5f0';
     setTheme(next);
     try {
       localStorage.setItem('tt-theme', next);
@@ -26,8 +27,7 @@ function ThemeButton() {
 }
 
 function Topbar() {
-  const { me, openLogin, logout } = useAuth();
-  const [account, setAccount] = useState(false);
+  const { me, openLogin, logout, accountOpen, setAccountOpen } = useAuth();
   return (
     <header className="topbar">
       <div className="container topbar__inner">
@@ -43,13 +43,13 @@ function Topbar() {
           <ThemeButton />
           {me ? (
             <>
-              <button type="button" className="user-name" title="Мой аккаунт" onClick={() => setAccount(true)}>{me.name}</button>
+              <button type="button" className="user-name" title="Мой аккаунт" onClick={() => setAccountOpen(true)}>{me.name}</button>
               <button type="button" className="btn btn--ghost btn--small" onClick={logout}>Выйти</button>
             </>
           ) : <button type="button" className="btn btn--ghost btn--small" onClick={openLogin}>Войти</button>}
         </div>
       </div>
-      {account && me && <AccountDialog onClose={() => setAccount(false)} />}
+      {accountOpen && me && <AccountDialog onClose={() => setAccountOpen(false)} />}
     </header>
   );
 }
