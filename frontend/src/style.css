@@ -53,9 +53,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Шапка */
 .topbar {
   position: sticky; top: 0; z-index: 10;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
+}
+/* На iPhone страница видна и над прилипшей шапкой, под плашкой с адресом. Закрываем эту полосу цветом страницы. */
+.topbar::before {
+  content: ''; position: absolute; inset: auto 0 100%; height: 160px;
+  background: var(--bg); pointer-events: none;
 }
 .topbar__inner { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 12px; }
 
@@ -471,8 +475,10 @@ td a { color: inherit; text-decoration: none; }
   .menu a { padding: 6px 9px; }
   .user-name { max-width: 90px; padding: 6px 4px; }
   .task { padding: 14px; }
-  .task__meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .status-select { max-width: 100%; }
+  .task__meta { grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px 20px; align-items: start; }
+  /* Статус отдельной строкой: «Необходимо исправить» в половину карточки не помещается */
+  .task__field:has(.status-select) { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .status-select { max-width: 100%; min-width: 0; }
   .page > .toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .page.report > .toolbar { grid-template-columns: minmax(0, 1fr); }
   .search { grid-column: 1 / -1; }
