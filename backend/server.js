@@ -315,6 +315,11 @@ async function lockTask(client, ref) {
 // Сохраняет изменённые поля и пишет каждое изменение в историю. Возвращает задачу после изменения.
 // comment — пояснение к новому статусу, хранится в той же записи истории.
 async function applyChanges(client, old, data, user, comment = '') {
+  // Задачу вернули в «Новые» — она снова свободна. Форма присылает и прежнего исполнителя,
+  // поэтому оставляем только того, кого выбрали заново.
+  const cancelled = data.status === 'new' && old.status !== 'new';
+  if (cancelled && (data.assignee ?? old.assignee) === old.assignee) data = { ...data, assignee: '' };
+
   // Сохраняем и пишем в историю только то, что действительно поменялось.
   const fields = Object.keys(data).filter((f) => !sameValue(f, old[f], data[f]));
   if (!fields.length) return old;

@@ -139,6 +139,25 @@ test('без входа менять нельзя, смотреть можно',
   assert.equal((await call('GET', '/tasks/pm-41/events', undefined, { auth: false })).status, 200);
 });
 
+test('отмена взятой задачи освобождает исполнителя, назначенный заранее остаётся', async () => {
+  const task = await create({ title: 'Взял и отменил' });
+  await call('POST', `/tasks/${task.code}/take`);
+  const back = await call('PATCH', `/tasks/${task.code}`, { status: 'new' });
+  assert.equal(back.body.assignee, '');
+  const last = (await history(task.code)).filter((e) => e.field === 'assignee').pop();
+  assert.deepEqual([last.old_value, last.new_value || ''], ['Миша', '']);
+  assert.equal((await call('POST', `/tasks/${task.code}/take`)).body.assignee, 'Миша');
+
+  // Форма присылает все поля сразу: прежний исполнитель снимается, выбранный заново сохраняется.
+  assert.equal((await call('PATCH', `/tasks/${task.code}`, { status: 'new', assignee: 'Миша' })).body.assignee, '');
+  await call('POST', `/tasks/${task.code}/take`);
+  assert.equal((await call('PATCH', `/tasks/${task.code}`, { status: 'new', assignee: 'Андрей' })).body.assignee, 'Андрей');
+
+  // Правка новой задачи и другие статусы исполнителя не трогают.
+  assert.equal((await call('PATCH', `/tasks/${task.code}`, { status: 'new', title: 'Другое название' })).body.assignee, 'Андрей');
+  assert.equal((await call('PATCH', `/tasks/${task.code}`, { status: 'rework' })).body.assignee, 'Андрей');
+});
+
 test('задача проходит все статусы, история хранит исполнителя, комментарий и время', async () => {
   const task = await create({ title: 'Все статусы', price: 40, assignee: 'Миша' });
   for (const status of ['in_progress', 'review', 'rework', 'review', 'done', 'paid']) {
